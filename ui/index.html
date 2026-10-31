@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PMS Simulator</title>
+<style>
+  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#6a737d; --card:#fff; --line:#d8dde3; --accent:#2457d6; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --idle:#8b949e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e8eb; --muted:#9aa4ad; --card:#1d2125; --line:#33393f; --accent:#6d9cff; --ok:#4cc26b; --bad:#ff7b72; --warn:#e3b341; --idle:#6a737d; } }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--fg); }
+  header { display:flex; align-items:center; gap:16px; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; }
+  nav { display:flex; gap:4px; flex-wrap:wrap; }
+  nav button { background:none; border:1px solid transparent; padding:6px 10px; border-radius:6px; color:var(--fg); cursor:pointer; }
+  nav button.on { border-color:var(--accent); color:var(--accent); }
+  main { padding:16px; max-width:900px; margin:0 auto; }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; margin-bottom:12px; }
+  .card h2 { font-size:14px; margin:0 0 10px; display:flex; align-items:center; gap:8px; }
+  .step { display:inline-flex; align-items:center; justify-content:center; width:20px; height:20px; border-radius:50%; background:var(--accent); color:#fff; font-size:12px; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  label { color:var(--muted); font-size:12px; }
+  select,input,textarea,button { font:inherit; color:inherit; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:6px 8px; }
+  textarea { width:100%; font:12px/1.4 ui-monospace,Consolas,monospace; min-height:180px; }
+  button { cursor:pointer; } button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.55; cursor:default; }
+  pre { margin:0; font:12px/1.4 ui-monospace,Consolas,monospace; white-space:pre-wrap; word-break:break-word; }
+  .ok { color:var(--ok); } .bad { color:var(--bad); } .warn { color:var(--warn); } .muted { color:var(--muted); }
+  .entry { border-bottom:1px solid var(--line); padding:6px 0; } .entry summary { cursor:pointer; }
+  details > summary { cursor:pointer; color:var(--muted); font-size:13px; }
+  details.card > summary { color:var(--fg); }
+
+  /* connection pill + banner */
+  .pill { display:inline-flex; align-items:center; gap:8px; padding:4px 10px; border:1px solid var(--line); border-radius:999px; background:var(--bg); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--idle); flex:none; }
+  .good .dot { background:var(--ok); } .bad .dot { background:var(--bad); } .warn .dot { background:var(--warn); }
+  .wait .dot { background:var(--accent); animation:pulse 1s infinite; }
+  @keyframes pulse { 50% { opacity:.3; } }
+  .banner { padding:10px 14px; border-radius:8px; background:var(--card); border:1px solid var(--bad); color:var(--bad); margin-bottom:12px; display:none; }
+  .banner.warn { border-color:var(--warn); color:var(--warn); }
+  .webapp { display:flex; gap:12px; align-items:flex-start; padding:12px 14px; border:1px solid var(--line); border-radius:8px; background:var(--bg); }
+  .webapp .icon { font-size:18px; line-height:1.2; }
+
+  /* test steps */
+  .steps { list-style:none; margin:10px 0 0; padding:0; }
+  .steps li { display:flex; gap:10px; padding:8px 0; border-top:1px solid var(--line); }
+  .steps .mark { width:18px; text-align:center; flex:none; }
+  .steps .detail { color:var(--muted); font-size:12px; margin-top:2px; }
+
+  /* form */
+  .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 16px; margin-bottom:8px; }
+  .grid.three { grid-template-columns:repeat(3,minmax(0,1fr)); }
+  @media (max-width:700px) { .grid, .grid.three { grid-template-columns:1fr; } }
+  .field { display:flex; flex-direction:column; gap:3px; } .field.wide { grid-column:1 / -1; }
+  .field input, .field select { width:100%; }
+  .field input.invalid, .field select.invalid { border-color:var(--bad); }
+  .req { color:var(--bad); font-weight:600; }
+  .hint { color:var(--muted); font-size:12px; } .err { color:var(--bad); font-size:12px; }
+  .info { position:relative; display:inline-block; margin-left:4px; }
+  .info-btn { width:16px; height:16px; padding:0; border-radius:50%; font-size:11px; line-height:14px; color:var(--accent); border-color:var(--accent); background:none; vertical-align:middle; }
+  .tip { display:none; position:absolute; left:0; top:100%; z-index:10; width:min(380px,80vw); padding:10px 12px; background:var(--card); color:var(--fg); border:1px solid var(--accent); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.25); font-size:12px; line-height:1.45; font-weight:400; text-align:left; white-space:normal; }
+  .grid > .field:nth-child(even) .tip { left:auto; right:0; }
+  .info:hover .tip, .info:focus-within .tip { display:block; }
+  .tip p { margin:0 0 6px; } .tip p:last-child { margin-bottom:0; }
+  .tip code { font:11px ui-monospace,Consolas,monospace; background:var(--bg); padding:1px 4px; border-radius:4px; word-break:break-all; }
+  fieldset { border:1px solid var(--line); border-radius:8px; margin:10px 0; padding:10px 12px; } legend { padding:0 6px; color:var(--muted); font-size:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>PMS Simulator</h1>
+  <nav id="nav"></nav>
+  <span class="pill" id="pill" data-testid="connection-pill"><span class="dot"></span><span id="pillText">Starting...</span></span>
+  <button id="connectToggle" data-testid="connect-toggle" disabled>Connect</button>
+</header>
+<main>
+  <div class="banner" id="banner" data-testid="banner"></div>
+  <div class="banner" id="dropBanner" data-testid="drop-banner"></div>
+
+  <!-- SETUP -->
+  <section id="setup">
+    <div class="row" id="profileRow" style="display:none"><label>Profile</label><select id="profileSelect"></select>
+      <button type="button" id="profileActivate">Use this profile</button></div>
+
+    <form id="profileForm" novalidate data-testid="profile-form">
+      <div class="card">
+        <h2><span class="step">1</span>Web app <span class="muted" style="font-weight:400">where to connect</span></h2>
+        <div class="grid three">
+          <div class="field"><label for="fEnv">Environment <span class="req" aria-hidden="true">*</span><span class="info" data-tip="env"></span></label>
+            <select id="fEnv" required aria-required="true" data-testid="field-env"></select><span class="err" id="eEnv"></span></div>
+          <div class="field"><label for="fBaseUrl">API URL <span class="req" aria-hidden="true">*</span><span class="info" data-tip="baseUrl"></span></label>
+            <input id="fBaseUrl" required aria-required="true" inputmode="url" data-testid="field-base-url"><span class="err" id="eBaseUrl"></span></div>
+          <div class="field"><label for="fWsUrl">Sync WebSocket URL <span class="req" aria-hidden="true">*</span><span class="info" data-tip="wsUrl"></span></label>
+            <input id="fWsUrl" required aria-required="true" inputmode="url" data-testid="field-ws-url"><span class="err" id="eWsUrl"></span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">2</span>Sign in <span class="muted" style="font-weight:400">your own web app login</span></h2>
+        <div class="grid">
+          <div class="field"><label for="fEmail">Email <span class="req" aria-hidden="true">*</span><span class="info" data-tip="email"></span></label>
+            <input id="fEmail" type="email" required aria-required="true" autocomplete="off" data-testid="field-email"><span class="err" id="eEmail"></span></div>
+          <div class="field"><label for="fPassword">Password <span class="req" aria-hidden="true">*</span><span class="info" data-tip="password"></span></label>
+            <input id="fPassword" type="password" required aria-required="true" autocomplete="new-password" data-testid="field-password"><span class="hint" id="hPassword"></span><span class="err" id="ePassword"></span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2><span class="step">3</span>Practice <span class="muted" style="font-weight:400">the test practice to act as</span></h2>
+        <div class="field"><label for="fPractice">Practice <span class="req" aria-hidden="true">*</span><span class="info" data-tip="practice"></span></label>
+          <div class="row" style="flex-wrap:nowrap;margin:0"><select id="fPractice" required aria-required="true" style="flex:1;min-width:0" data-testid="field-practice"></select>
+            <button type="button" id="practiceLoad" data-testid="practice-load">Load practices</button></div>
+          <span class="hint" id="hPractice"></span><span class="err" id="ePractice"></span></div>
+      </div>
+
+      <details class="card" id="advancedSetup">
+        <summary>Advanced (profile name, PMS, defaults, paste a token)</summary>
+        <div class="grid" style="margin-top:10px">
+          <div class="field"><label for="fName">Profile name <span class="req" aria-hidden="true">*</span><span class="info" data-tip="name"></span></label>
+            <input id="fName" required aria-required="true" autocomplete="off" data-testid="field-name"><span class="err" id="eName"></span></div>
+          <div class="field"><label for="fPms">PMS <span class="req" aria-hidden="true">*</span><span class="info" data-tip="pms"></span></label>
+            <select id="fPms" required aria-required="true" data-testid="field-pms"><option value="opendental">Open Dental</option><option value="eaglesoft">EagleSoft</option><option value="dentrix">Dentrix</option></select></div>
+          <div class="field"><label for="fToken">API token <span class="info" data-tip="pasteToken"></span></label>
+            <input id="fToken" type="password" autocomplete="off" placeholder="Only if the login does not work" data-testid="field-token"></div>
+          <div class="field"><label for="fPracticeUid">Practice UID <span class="info" data-tip="pasteUid"></span></label>
+            <input id="fPracticeUid" autocomplete="off" placeholder="p_... (wins over the list)" data-testid="field-practice-uid"></div>
+          <div class="field"><label for="fClinic">Clinic number</label><input id="fClinic" data-testid="field-clinic-num"></div>
+          <div class="field"><label for="fIdBase">First simulated ID</label><input id="fIdBase" type="number" min="1" data-testid="field-id-base"></div>
+          <div class="field"><label for="fChair">Default chair / operatory</label><input id="fChair" data-testid="field-chair"></div>
+          <div class="field"><label for="fProvider">Default provider ID</label><input id="fProvider" data-testid="field-provider"></div>
+          <div class="field"><label for="fApptType">Default appointment type ID</label><input id="fApptType" data-testid="field-appt-type"></div>
+          <div class="field"><label for="fScheme">HTTP auth scheme</label><input id="fScheme" data-testid="field-auth-scheme"></div>
+          <div class="field"><label for="fCheckIn">Check-in status code</label><input id="fCheckIn" data-testid="field-status-check-in"></div>
+          <div class="field"><label for="fSeated">Seated status code</label><input id="fSeated" data-testid="field-status-seated"></div>
+        </div>
+        <div class="row"><button type="button" id="profileNew">New profile</button><button type="button" id="profileDelete">Delete this profile</button></div>
+      </details>
+
+      <div class="row"><button class="primary" type="submit" id="profileSave" data-testid="profile-save">Save</button><span id="profileMsg" class="muted"></span></div>
+    </form>
+  </section>
+
+  <!-- TEST -->
+  <section id="test">
+    <div class="card">
+      <h2>2-way connection <span class="muted" style="font-weight:400">as the web app's Sync Status shows it</span></h2>
+      <div class="webapp" id="webappView" data-testid="webapp-view"><span class="icon" id="webappIcon">&#9888;</span><div><div id="webappText"></div><div class="hint" id="webappWhy"></div></div></div>
+      <div class="row" style="margin-top:10px"><span class="muted" id="uptime"></span></div>
+    </div>
+
+    <div class="card">
+      <h2>Connection test</h2>
+      <p class="muted" style="margin:0 0 10px">Checks the simulator is really connected to the web app: the token, the sync socket, and that the web app itself reports the 2-way connection.</p>
+      <div class="row"><button class="primary" id="testRun" data-testid="test-run">Run test</button>
+        <label><input type="checkbox" id="testRoundTrip" data-testid="test-round-trip"> Also check the web app can send to the simulator</label>
+        <span class="info" data-tip="roundTrip"></span></div>
+      <div id="testSummary" data-testid="test-summary"></div>
+      <ul class="steps" id="testSteps" data-testid="test-steps"></ul>
+    </div>
+
+    <div class="card">
+      <h2>Connection history</h2>
+      <div class="row"><label><input type="checkbox" id="alertOn" data-testid="alert-on"> Pop up a desktop notification when the connection drops</label></div>
+      <div id="history" data-testid="history"></div>
+    </div>
+  </section>
+
+  <!-- SEND -->
+  <section id="send">
+    <div class="card">
+      <h2>Run a scenario</h2>
+      <div class="row"><select id="flowSelect"></select>
+        <label>Speed x</label><input id="flowScale" value="1" size="3">
+        <button class="primary" id="flowRun">Run</button></div>
+      <details><summary>Options (variables)</summary>
+        <label>Variables (JSON): appointment_id, patient_id, location_id / operatory_id ...</label>
+        <textarea id="flowVars" style="min-height:60px">{}</textarea></details>
+      <pre id="flowResult"></pre>
+    </div>
+    <details class="card">
+      <summary>Send a single message</summary>
+      <div class="row" style="margin-top:10px"><label>Message</label><select id="sendContract"></select><button id="sendRender">Render</button></div>
+      <label>Variables (JSON, optional): e.g. {"patient_id": 123, "appointment_id": 456}</label>
+      <textarea id="sendVars" style="min-height:60px">{}</textarea>
+      <label>Request body (editable before sending)</label>
+      <textarea id="sendBody"></textarea>
+      <div class="row"><span id="sendValidation"></span></div>
+      <div class="row"><label><input type="checkbox" id="sendForce"> send even if the body does not match the schema</label><button class="primary" id="sendGo">Send</button></div>
+      <pre id="sendResult"></pre>
+    </details>
+  </section>
+
+  <!-- RECEIVE -->
+  <section id="receive">
+    <div class="card">
+      <div class="row"><button id="lsPull">Pull pending (HTTP)</button><span id="lsState" class="muted"></span></div>
+      <div class="row"><label>When the web app sends a writeback</label>
+        <select id="ackMode"><option value="ok">acknowledge: success</option><option value="fail">acknowledge: error</option><option value="none">do not acknowledge</option></select>
+        <label>Delay ms</label><input id="ackDelay" value="0" size="5">
+        <label title="After acknowledging a new patient or appointment, send that record back as a normal sync, with the values of the written row.">
+          <input type="checkbox" id="echoSync" checked> then sync the new record back</label>
+        <button id="ackSave">Apply</button></div>
+    </div>
+    <div class="card"><div id="commands"></div></div>
+  </section>
+
+  <!-- LOG -->
+  <section id="log"><div class="card"><div class="row"><button id="logClear">Clear view</button></div><div id="logList"></div></div></section>
+
+  <!-- ADVANCED -->
+  <section id="advanced">
+    <div class="card">
+      <h2>Message formats</h2>
+      <p class="muted" style="margin:0 0 10px">Every payload shape the simulator sends. Edit one when the web app's format changes; no code change needed.</p>
+      <div class="row"><select id="contractSelect"></select><span id="contractSource" class="muted"></span></div>
+      <textarea id="contractJson" style="min-height:320px"></textarea>
+      <div class="row">
+        <button class="primary" id="contractSave">Save override</button>
+        <button id="contractReset">Reset to built-in</button>
+        <select id="contractHistory"></select><button id="contractRestore">Load version</button>
+      </div>
+      <div id="contractMsg" class="muted"></div>
+    </div>
+    <div class="card">
+      <h2>Self-test of the message formats</h2>
+      <div class="row"><button id="selftest">Validate only</button><button id="selftestLive">Send test data</button></div>
+      <pre id="selftestResult"></pre>
+    </div>
+    <details class="card"><summary>Scenario definition</summary>
+      <textarea id="flowJson" style="margin-top:10px"></textarea>
+      <div class="row"><button id="flowSave">Save scenario</button></div></details>
+    <details class="card"><summary>Safety settings</summary>
+      <label>Allowed environments and deny patterns for host names (JSON)</label>
+      <textarea id="settingsJson" style="min-height:90px"></textarea>
+      <div class="row"><button id="settingsSave">Save settings</button></div></details>
+  </section>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const tabs = [['setup', 'Setup'], ['test', 'Test'], ['send', 'Send'], ['receive', 'Receive'], ['log', 'Log'], ['advanced', 'Advanced']];
+let state = null;
+let connection = null;
+
+async function api(method, path, body) {
+  const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json', 'X-PMS-Sim': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) { const err = new Error(data?.error ?? res.statusText); err.data = data; throw err; }
+  return data;
+}
+const show = (el, value) => { $(el).textContent = typeof value === 'string' ? value : JSON.stringify(value, null, 2); };
+const parse = (id) => { try { return JSON.parse($(id).value || '{}'); } catch (e) { throw new Error(`Invalid JSON: ${e.message}`); } };
+const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+
+async function guarded(fn) {
+  try { return await fn(); }
+  catch (e) {
+    if (e.data?.needsApproval) {
+      const hosts = e.data.hosts;
+      if (confirm(`First use of ${hosts.join(', ')}.\nThis tool sends patient and appointment data. Is this a dev/QA environment (not production)?`)) {
+        for (const host of hosts) await api('POST', '/api/hosts/approve', { host });
+        return fn();
+      }
+    }
+    $('banner').style.display = 'block'; $('banner').textContent = e.message; throw e;
+  }
+}
+const clearBanner = () => { $('banner').style.display = 'none'; };
+
+function setTab(name) {
+  for (const [t] of tabs) { $(t).classList.toggle('on', t === name); document.querySelector(`[data-tab="${t}"]`).classList.toggle('on', t === name); }
+  clearBanner();
+}
+$('nav').innerHTML = tabs.map(([t, label]) => `<button data-tab="${t}" data-testid="tab-${t}">${label}</button>`).join('');
+$('nav').addEventListener('click', (e) => e.target.dataset.tab && setTab(e.target.dataset.tab));
+
+const opt = (value, label, sel) => `<option value="${esc(value)}" ${sel ? 'selected' : ''}>${esc(label)}</option>`;
+const clock = (iso) => new Date(iso).toLocaleTimeString();
+const duration = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m ${s % 60}s` : `${Math.floor(s / 3600)}h ${Math.floor((s % 3600) / 60)}m`; };
+
+// ---------- connection status (header pill, drop banner, Test tab) ----------
+const PILL = {
+  stopped: 'Not connected', connecting: 'Connecting...', verifying: 'Verifying...', connected: 'Connected',
+  dropped: 'Connection lost', 'taken-over': 'Taken over', 'not-registered': 'Not registered', unverified: 'Open, unconfirmed',
+};
+
+function renderConnection(c) {
+  connection = c;
+  const noProfile = !state?.active;
+  $('pill').className = `pill ${noProfile ? '' : c.level}`;
+  $('pillText').textContent = noProfile ? 'No profile yet' : (PILL[c.state] ?? c.state);
+  $('pill').title = c.message;
+  $('connectToggle').disabled = noProfile;
+  $('connectToggle').textContent = c.state === 'stopped' ? 'Connect' : 'Disconnect';
+
+  // A drop stays on screen until the connection is back, so it cannot be missed while looking at another tab.
+  const open = c.lastDrop && !c.lastDrop.recoveredAt && c.state !== 'stopped';
+  const bad = ['taken-over', 'not-registered'].includes(c.state);
+  $('dropBanner').style.display = open || bad ? 'block' : 'none';
+  $('dropBanner').className = 'banner';
+  $('dropBanner').textContent = open ? `Connection dropped at ${clock(c.lastDrop.at)}: ${c.message}` : bad ? c.message : '';
+  document.title = (open || bad ? '⚠ ' : '') + 'PMS Simulator';
+
+  const good = c.state === 'connected';
+  $('webappView').style.borderColor = good ? 'var(--ok)' : 'var(--line)';
+  $('webappIcon').textContent = good ? '✔' : '⚠';
+  $('webappIcon').className = `icon ${good ? 'ok' : 'warn'}`;
+  $('webappText').textContent = good ? c.message : '2-way connection not available between PMS and Practice by Numbers';
+  $('webappWhy').textContent = good ? 'The web app\'s Sync Status shows this connection.' : c.message;
+  renderUptime();
+
+  $('history').innerHTML = c.history.length
+    ? c.history.map((h) => `<div class="entry"><span class="${h.level === 'bad' ? 'bad' : h.level === 'good' ? 'ok' : h.level === 'warn' ? 'warn' : 'muted'}">${clock(h.at)}</span>&nbsp; ${esc(h.message)}</div>`).join('')
+    : '<span class="muted">No connection events yet.</span>';
+}
+function renderUptime() {
+  if (!connection) return;
+  const parts = [];
+  if (connection.state !== 'stopped') parts.push(`${PILL[connection.state] ?? connection.state} for ${duration(Date.now() - Date.parse(connection.since))}`);
+  parts.push(`${connection.drops} drop(s) this session`);
+  $('uptime').textContent = parts.join(' · ');
+}
+setInterval(renderUptime, 1000);
+
+$('connectToggle').onclick = async () => {
+  if (connection?.state === 'stopped') await guarded(() => api('POST', '/api/listener/start')).catch(() => {});
+  else await api('POST', '/api/listener/stop');
+};
+
+// Desktop alert on a drop (opt-in; the browser asks for permission once).
+const alertPref = () => { try { return localStorage.getItem('pmsSimAlert') === '1'; } catch { return false; } };
+$('alertOn').checked = alertPref();
+$('alertOn').onchange = async () => {
+  try { localStorage.setItem('pmsSimAlert', $('alertOn').checked ? '1' : '0'); } catch { /* storage unavailable */ }
+  if ($('alertOn').checked && 'Notification' in window && Notification.permission === 'default') await Notification.requestPermission();
+};
+function notifyDrop(entry) {
+  if (!alertPref() || !('Notification' in window) || Notification.permission !== 'granted') return;
+  new Notification('PMS Simulator: connection dropped', { body: entry.message });
+}
+
+// ---------- refresh ----------
+async function refresh() {
+  state = await api('GET', '/api/state');
+  $('profileRow').style.display = state.profiles.length > 1 ? 'flex' : 'none';
+  $('profileSelect').innerHTML = state.profiles.map((p) => opt(p.name, `${p.name} (${p.env})`, p.name === state.active)).join('');
+  showProfile();
+  $('settingsJson').value = JSON.stringify(state.settings, null, 2);
+  $('sendContract').innerHTML = $('contractSelect').innerHTML = state.contracts.map((c) => opt(c.id, `${c.label}${c.source === 'override' ? ' *' : ''}`)).join('');
+  $('flowSelect').innerHTML = state.flows.map((f) => opt(f.id, f.name)).join('');
+  showFlow(); if (state.contracts.length) loadContract();
+  $('ackMode').value = state.listener.settings.ackMode; $('ackDelay').value = state.listener.settings.ackDelayMs; $('echoSync').checked = state.listener.settings.echoSync;
+  renderConnection(state.connection);
+  if (!state.active) setTab('setup');
+}
+
+// ---------- help popups ----------
+const TIPS = {
+  name: () => '<p>Any label you like, for example <code>local-dev</code>. It is only used inside this tool and cannot be changed after saving.</p>',
+  env: () => '<p>The kind of PbN environment the URLs point to. Only environments listed in <b>Advanced &gt; Safety settings</b> can be used; production is blocked.</p>',
+  pms: () => '<p>The PMS your test practice is set up with in PbN. It is filled in from the practice you pick. It decides which payload variants and patient-flow status codes are used.</p>',
+  practice: () => `<p>The test practice the simulator acts as. Enter your email and password, then click <b>Load practices</b>: the list comes from the web app (<code>/data/practices</code>) and shows the practices your login can access, with their practice id.</p>
+      <p>On a shared environment pick your own test practice, never a real customer's.</p>
+      <p>Practice not listed? Under <b>Advanced</b>, paste its <code>practice_uid</code> (<code>p_</code> plus 32 hex characters): <code>select practice_uid from shared.pn_practice where id = 123;</code></p>`,
+  email: () => '<p>Your own login to the PbN web app on this environment (the one you sign in with in the browser). It is used to list your practices and to fetch the practice\'s API token. Only the email is saved.</p>',
+  password: () => '<p>Your web app password. It is sent to the web app only to list your practices and to fetch tokens, then discarded. It is never saved or logged. Only the tokens are kept: the practice\'s API token, and your own user token, which lets the simulator ask the web app whether it sees the connection.</p><p>If the login is refused (2FA, or Basic auth turned off), paste a token and a practice UID under <b>Advanced</b>.</p>',
+  pasteToken: () => '<p>The practice\'s API token, if the email and password login does not work. When filled, the password is not used to fetch a token. Without your login, the simulator cannot store your user token, so the web app\'s own connection check may be unavailable.</p>',
+  pasteUid: () => '<p>The practice\'s <code>practice_uid</code>. When filled, it wins over the Practice list.</p>',
+  baseUrl: () => '<p>Address of the PbN web app backend. Local: <code>http://localhost:8000</code> (Django <code>runserver</code>). Dev / QA: the address you open the web app on for that environment; ask the team if you are not sure.</p>',
+  wsUrl: () => '<p>Address of the PMS sync WebSocket server (<code>manage.py pms_sync_ws_server</code>), the socket a real PMS client holds open for 2-way messages.</p><p><b>Local:</b> <code>ws://localhost:8766</code>, the <code>PMS_WEBSOCKET_SERVER_PORT</code> in <code>env/debug.yml</code>. Port 8765 is the browser socket and will not work.</p><p><b>Dev / QA / staging:</b> nginx on the web app host forwards <code>/pms_sync_ws/</code> to that server, so use the same host as the web app:<code>wss://&lt;web app host&gt;/pms_sync_ws/</code>. It is filled in for you from the API URL.</p><p><code>?pms_version=...</code> is optional; the server only records it.</p>',
+  roundTrip: () => '<p>Asks the web app to send its "Request Data Update Now" command to this practice and checks it arrives here over the socket. This proves the web app to simulator direction.</p><p><b>Side effect:</b> the web app logs a queued data request for the practice, so a later "Request Data Update Now" is ignored until it is cleared (Practice Settings &gt; Resume Current Practice Job).</p>',
+};
+for (const el of document.querySelectorAll('.info[data-tip]')) {
+  const key = el.dataset.tip;
+  el.innerHTML = `<button type="button" class="info-btn" aria-label="Help" data-testid="info-${key}">?</button><span class="tip" role="tooltip" data-testid="tip-${key}"></span>`;
+  const open = () => { el.querySelector('.tip').innerHTML = TIPS[key](); };
+  el.addEventListener('mouseenter', open); el.addEventListener('focusin', open);
+}
+
+// ---------- setup form <-> profile ----------
+const KNOWN_PMS = ['opendental', 'eaglesoft', 'dentrix'];
+const FIELDS = { name: 'fName', env: 'fEnv', pms: 'fPms', baseUrl: 'fBaseUrl', wsUrl: 'fWsUrl', clinicNum: 'fClinic', idBase: 'fIdBase', defaultChairNum: 'fChair', defaultProviderId: 'fProvider', defaultAppointmentTypeId: 'fApptType', httpAuthScheme: 'fScheme', loginEmail: 'fEmail' };
+let editing = null; // the stored profile being edited, or null for a new one
+
+function uniqueName(base) {
+  let name = base, n = 2;
+  while (state.profiles.some((p) => p.name === name)) name = `${base}-${n++}`;
+  return name;
+}
+
+function showProfile() {
+  editing = state.profiles.find((x) => x.name === $('profileSelect').value) ?? null;
+  const d = state.defaultProfile;
+  const p = editing ?? { ...d, name: uniqueName('local-dev') };
+  const envs = state.settings.allowedEnvs.includes(p.env) ? state.settings.allowedEnvs : [...state.settings.allowedEnvs, p.env];
+  $('fEnv').innerHTML = envs.map((e) => opt(e, e, e === p.env)).join('');
+  for (const [key, id] of Object.entries(FIELDS)) if (key !== 'env') $(id).value = p[key] ?? '';
+  delete $('fWsUrl').dataset.derived;
+  $('fCheckIn').value = p.statusIds?.check_in ?? ''; $('fSeated').value = p.statusIds?.seated ?? '';
+  $('fName').readOnly = Boolean(editing);
+  $('fToken').value = ''; $('fPassword').value = ''; $('fPracticeUid').value = '';
+  fillPractices(p.practiceUid ? [{ uid: p.practiceUid, id: p.practiceId, name: p.practiceName ?? p.practiceUid }] : [], p.practiceUid);
+  $('fToken').placeholder = editing?.token ? 'Stored: leave blank to keep' : 'Only if the login does not work';
+  $('fPassword').placeholder = editing?.token ? 'Stored token in use' : '';
+  $('hPassword').textContent = editing?.token ? 'Only needed to fetch a new token.' : '';
+  $('hPractice').textContent = editing?.practiceUid ? '' : 'Enter the email and password, then load your practices.';
+  clearErrors();
+}
+
+// The dropdown holds practices from the web app; an option's value is the practice_uid the token request needs.
+function fillPractices(practices, selectedUid) {
+  $('fPractice').innerHTML = practices.length
+    ? practices.map((p) => `<option value="${esc(p.uid)}" data-name="${esc(p.name)}" data-id="${esc(p.id ?? '')}" data-pms="${esc(p.pms ?? '')}" ${p.uid === selectedUid ? 'selected' : ''}>${esc(p.name)}${p.id ? ` (id ${esc(p.id)}${p.pms ? `, ${esc(p.pms)}` : ''})` : ''}</option>`).join('')
+    : '<option value="">Load practices first</option>';
+  if (practices.length > 1 && !selectedUid) $('fPractice').insertAdjacentHTML('afterbegin', '<option value="" selected>Select a practice</option>');
+}
+
+$('fPractice').onchange = () => {
+  $('ePractice').textContent = ''; $('fPractice').classList.remove('invalid');
+  const pms = $('fPractice').selectedOptions[0]?.dataset.pms;
+  if (KNOWN_PMS.includes(pms)) $('fPms').value = pms;
+};
+
+$('practiceLoad').onclick = async () => {
+  clearErrors();
+  const typedPassword = Boolean($('fPassword').value);
+  const hasToken = Boolean($('fToken').value.trim() || editing?.token);
+  if (!typedPassword && !hasToken) { $('ePractice').textContent = 'Enter the email and password first.'; $('fPassword').focus(); return; }
+  if (typedPassword && !$('fEmail').value.trim()) { $('ePractice').textContent = 'Enter the email first.'; $('fEmail').focus(); return; }
+  $('hPractice').textContent = 'Loading practices...';
+  try {
+    const { practices } = await guarded(() => api('POST', '/api/practices', {
+      name: editing?.name, env: $('fEnv').value, baseUrl: $('fBaseUrl').value.trim(), wsUrl: $('fWsUrl').value.trim(),
+      email: $('fEmail').value.trim(), password: $('fPassword').value, token: $('fToken').value.trim(),
+    }));
+    const keep = practices.some((p) => p.uid === $('fPractice').value) ? $('fPractice').value : (practices.length === 1 ? practices[0].uid : '');
+    fillPractices(practices, keep);
+    $('fPractice').onchange();
+    $('hPractice').textContent = practices.length ? `${practices.length} practice(s) found.` : 'This login has no practices. Paste a practice UID under Advanced.';
+  } catch (e) { $('hPractice').textContent = ''; $('ePractice').textContent = e.message; }
+};
+
+function clearErrors() {
+  for (const id of ['eName', 'eEnv', 'ePractice', 'eEmail', 'ePassword', 'eBaseUrl', 'eWsUrl']) $(id).textContent = '';
+  for (const el of $('profileForm').querySelectorAll('.invalid')) el.classList.remove('invalid');
+  $('profileMsg').textContent = ''; $('profileMsg').className = 'muted';
+}
+
+// Moving to or from "local" swaps the URLs only while they are still empty or the untouched local defaults.
+$('fEnv').onchange = () => {
+  const d = state.defaultProfile;
+  for (const [id, local] of [['fBaseUrl', d.baseUrl], ['fWsUrl', d.wsUrl]]) {
+    if ($('fEnv').value === 'local' && !$(id).value.trim()) $(id).value = local;
+    if ($('fEnv').value !== 'local' && $(id).value === local) $(id).value = '';
+  }
+};
+
+// Deployed environments reach the sync server through the web app's own nginx at /pms_sync_ws/, so the socket
+// address follows from the API URL. Only fills a field the developer has not typed into.
+$('fWsUrl').oninput = () => { delete $('fWsUrl').dataset.derived; };
+$('fBaseUrl').onchange = () => {
+  const typedByHand = $('fWsUrl').value.trim() && !$('fWsUrl').dataset.derived;
+  if ($('fEnv').value === 'local' || typedByHand) return;
+  try {
+    const u = new URL($('fBaseUrl').value.trim());
+    $('fWsUrl').value = `${u.protocol === 'https:' ? 'wss:' : 'ws:'}//${u.host}/pms_sync_ws/?pms_version=1.0`;
+    $('fWsUrl').dataset.derived = '1';
+  } catch { /* not a URL yet */ }
+};
+
+function validateProfileForm() {
+  clearErrors();
+  const problems = [];
+  const fail = (field, error, message) => {
+    $(field).classList.add('invalid'); $(error).textContent = message; problems.push(field);
+    // An error inside a collapsed Advanced section must not stay hidden.
+    for (let d = $(field).closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
+  };
+  const urlWithScheme = (value, schemes) => { try { return schemes.includes(new URL(value).protocol); } catch { return false; } };
+
+  const name = $('fName').value.trim();
+  if (!name) fail('fName', 'eName', 'Profile name is required.');
+  else if (!editing && state.profiles.some((p) => p.name === name)) fail('fName', 'eName', 'A profile with this name already exists.');
+  if (!$('fEnv').value) fail('fEnv', 'eEnv', 'Choose an environment.');
+  if (!$('fPracticeUid').value.trim() && !$('fPractice').value) fail('fPractice', 'ePractice', 'Select a practice (load the list first) or paste a practice UID under Advanced.');
+  // A stored or pasted token replaces the login; otherwise email + password are needed to fetch one.
+  const hasToken = Boolean($('fToken').value.trim() || editing?.token);
+  if (!$('fEmail').value.trim() && (!hasToken || $('fPassword').value)) fail('fEmail', 'eEmail', 'Email is required.');
+  if (!$('fPassword').value && !hasToken) fail('fPassword', 'ePassword', 'Password is required to fetch the API token.');
+  if (!$('fBaseUrl').value.trim()) fail('fBaseUrl', 'eBaseUrl', 'API URL is required.');
+  else if (!urlWithScheme($('fBaseUrl').value.trim(), ['http:', 'https:'])) fail('fBaseUrl', 'eBaseUrl', 'Must start with http:// or https://');
+  if (!$('fWsUrl').value.trim()) fail('fWsUrl', 'eWsUrl', 'WebSocket URL is required.');
+  else if (!urlWithScheme($('fWsUrl').value.trim(), ['ws:', 'wss:'])) fail('fWsUrl', 'eWsUrl', 'Must start with ws:// or wss://');
+  if (problems.length) $(problems[0]).focus();
+  return problems.length === 0;
+}
+
+function profileFromForm() {
+  const asNumber = (v) => (v !== '' && Number.isFinite(Number(v)) ? Number(v) : v);
+  const profile = { ...(editing ?? state.defaultProfile) };
+  for (const [key, id] of Object.entries(FIELDS)) profile[key] = $(id).value.trim();
+  profile.idBase = Number($('fIdBase').value) || state.defaultProfile.idBase;
+  profile.defaultAppointmentTypeId = asNumber(profile.defaultAppointmentTypeId);
+  profile.statusIds = { ...(profile.statusIds ?? {}), check_in: asNumber($('fCheckIn').value.trim()), seated: asNumber($('fSeated').value.trim()) };
+  // A pasted UID wins over the list. The list also supplies the practice id and a display name; a pasted UID's
+  // id is looked up by the server while it holds the login.
+  const manualUid = $('fPracticeUid').value.trim();
+  const picked = $('fPractice').selectedOptions[0];
+  profile.practiceUid = manualUid || $('fPractice').value;
+  if (manualUid) { delete profile.practiceName; delete profile.practiceId; }
+  else { profile.practiceName = picked?.dataset.name; profile.practiceId = Number(picked?.dataset.id) || undefined; }
+  profile.token = $('fToken').value.trim(); // blank means "keep the stored token"; the server handles that
+  if (!profile.token && $('fPassword').value) profile.login = { password: $('fPassword').value };
+  return profile;
+}
+
+$('profileSelect').onchange = showProfile;
+$('profileActivate').onclick = async () => { await api('POST', '/api/profiles/active', { name: $('profileSelect').value }); await refresh(); };
+$('profileNew').onclick = () => { $('profileSelect').selectedIndex = -1; showProfile(); $('advancedSetup').open = true; };
+$('profileDelete').onclick = async () => { if (editing && confirm('Delete this profile?')) { await api('DELETE', '/api/profiles', { name: editing.name }); await refresh(); } };
+$('profileForm').onsubmit = async (e) => {
+  e.preventDefault();
+  if (!validateProfileForm()) return;
+  try {
+    const profile = profileFromForm();
+    $('profileMsg').textContent = profile.login ? 'Signing in and fetching the token...' : 'Saving...';
+    const result = await guarded(() => api('PUT', '/api/profiles', profile));
+    if (!editing) await api('POST', '/api/profiles/active', { name: profile.name });
+    await refresh();
+    $('profileSelect').value = profile.name; showProfile();
+    $('profileMsg').className = result.warnings?.length ? 'warn' : 'ok';
+    $('profileMsg').innerHTML = `Saved. ${esc((result.warnings ?? []).join(' '))} <a href="#" id="goTest">Run the connection test &rarr;</a>`;
+    $('goTest').onclick = (ev) => { ev.preventDefault(); setTab('test'); };
+  } catch (err) { $('profileMsg').className = 'bad'; $('profileMsg').textContent = err.message; }
+};
+$('settingsSave').onclick = async () => { await api('PUT', '/api/settings', parse('settingsJson')); await refresh(); };
+
+// ---------- connection test ----------
+const MARK = { running: '⏳', ok: '✔', fail: '✖', warn: '⚠', skip: '–' };
+const MARK_CLASS = { ok: 'ok', fail: 'bad', warn: 'warn', running: 'muted', skip: 'muted' };
+let testSteps = [];
+function renderTest() {
+  $('testSteps').innerHTML = testSteps.map((s) => `<li data-testid="test-step-${s.id}"><span class="mark ${MARK_CLASS[s.status]}">${MARK[s.status]}</span><div><div>${esc(s.label)}</div>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('');
+}
+$('testRun').onclick = async () => {
+  testSteps = []; renderTest(); $('testSummary').textContent = '';
+  $('testRun').disabled = true;
+  try {
+    const out = await guarded(() => api('POST', '/api/connection/test', { roundTrip: $('testRoundTrip').checked }));
+    testSteps = out.steps; renderTest();
+    $('testSummary').className = out.ok ? (out.confirmed ? 'ok' : 'warn') : 'bad';
+    $('testSummary').textContent = !out.ok ? 'Not connected. See the failed step below.' : out.confirmed ? 'Connected: the web app shows the 2-way connection.' : 'Socket is open, but the web app could not confirm it.';
+  } catch (e) { $('testSummary').className = 'bad'; $('testSummary').textContent = e.message; }
+  finally { $('testRun').disabled = false; }
+};
+
+// ---------- send ----------
+function showFlow() { const f = state.flows.find((x) => x.id === $('flowSelect').value); if (f) $('flowJson').value = JSON.stringify(f, null, 2); }
+async function render() {
+  const out = await api('POST', '/api/render', { contract: $('sendContract').value, vars: parse('sendVars') });
+  $('sendBody').value = out.body === null ? '' : JSON.stringify(out.body, null, 2);
+  $('sendValidation').innerHTML = out.validation.valid ? '<span class="ok">matches schema</span>' : `<span class="bad">${out.validation.errors.map(esc).join('<br>')}</span>`;
+}
+$('sendRender').onclick = () => guarded(render).catch(() => {});
+$('sendContract').onchange = () => guarded(render).catch(() => {});
+$('sendGo').onclick = async () => {
+  const text = $('sendBody').value.trim();
+  const result = await guarded(() => api('POST', '/api/send', { contract: $('sendContract').value, vars: parse('sendVars'), body: text ? JSON.parse(text) : null, force: $('sendForce').checked })).catch(() => null);
+  if (result) show('sendResult', result.error ? { error: result.error, validation: result.validation } : result.response);
+};
+$('flowSelect').onchange = showFlow;
+$('flowRun').onclick = async () => {
+  $('flowResult').textContent = 'running...';
+  const out = await guarded(() => api('POST', '/api/flows/run', { flow: $('flowSelect').value, vars: parse('flowVars'), timeScale: $('flowScale').value })).catch(() => null);
+  if (out) show('flowResult', { ok: out.ok, vars: out.vars, steps: out.steps.map((s) => ({ step: s.label, ok: s.ok, http: s.result.response?.status, error: s.result.error })) });
+};
+$('flowSave').onclick = async () => { await api('PUT', '/api/flows', parse('flowJson')); await refresh(); };
+
+// ---------- advanced: contracts ----------
+let currentContract = null;
+async function loadContract() {
+  currentContract = await api('GET', `/api/contract?id=${encodeURIComponent($('contractSelect').value)}`);
+  $('contractJson').value = JSON.stringify(currentContract.contract, null, 2);
+  $('contractSource').textContent = currentContract.contract.source === 'override' ? `override (${currentContract.contract.key})` : 'built-in';
+  $('contractHistory').innerHTML = currentContract.history.map((h, i) => opt(i, h.at)).join('');
+}
+$('contractSelect').onchange = loadContract;
+$('contractSave').onclick = async () => {
+  try { await api('PUT', '/api/contract', { key: currentContract.contract.key, contract: parse('contractJson') }); $('contractMsg').textContent = 'saved'; await refresh(); }
+  catch (e) { $('contractMsg').textContent = e.message; }
+};
+$('contractReset').onclick = async () => { await api('DELETE', '/api/contract', { key: currentContract.contract.key }); await refresh(); };
+$('contractRestore').onclick = () => { const h = currentContract.history[$('contractHistory').value]; if (h) $('contractJson').value = JSON.stringify(h.contract, null, 2); };
+const selftest = (live) => async () => {
+  if (live && !confirm('This sends test patients/appointments to the active profile. Continue?')) return;
+  const out = await guarded(() => api('POST', '/api/selftest', { live })).catch(() => null);
+  if (out) show('selftestResult', out.results.map((r) => `${r.valid === false ? 'FAIL' : r.skipped ? 'skip' : 'ok  '}  ${r.contract}${r.status ? `  HTTP ${r.status}` : ''}${r.errors?.length ? `  ${r.errors.join('; ')}` : ''}${r.error ? `  ${r.error}` : ''}`).join('\n'));
+};
+$('selftest').onclick = selftest(false); $('selftestLive').onclick = selftest(true);
+
+// ---------- receive + log ----------
+$('lsPull').onclick = async () => { const out = await guarded(() => api('POST', '/api/listener/pull')).catch(() => null); if (out) $('lsState').textContent = `pulled ${out.count} command(s)`; await loadCommands(); };
+$('ackSave').onclick = async () => { await api('PUT', '/api/listener/settings', { ackMode: $('ackMode').value, ackDelayMs: Number($('ackDelay').value), echoSync: $('echoSync').checked }); };
+
+const entryHtml = (e) => {
+  const title = e.kind === 'http' ? `${e.request?.method} ${e.request?.path} ${e.response ? `-> ${e.response.status}` : ''}${e.error ? ` ${e.error}` : ''}`
+    : e.kind === 'socket' ? `socket ${e.state} ${e.detail ?? ''}` : e.kind === 'command' ? `command from ${e.source}` : e.kind === 'flow-step' ? `flow step: ${e.label} ${e.ok ? 'ok' : 'FAILED'}`
+    : e.kind === 'connection' ? e.message : e.kind === 'conn-test' ? `test: ${e.label} ${e.status}` : `${e.kind} ${e.detail ?? e.error ?? ''}`;
+  const cls = e.error || e.ok === false || e.level === 'bad' || e.status === 'fail' || (e.response && !e.response.ok) ? 'bad' : e.level === 'warn' ? 'warn' : e.kind === 'http' || e.level === 'good' ? 'ok' : '';
+  return `<details class="entry"><summary class="${cls}">${new Date(e.at).toLocaleTimeString()}  ${esc(title)}</summary><pre>${esc(JSON.stringify(e, null, 2))}</pre></details>`;
+};
+async function loadCommands() { const list = await api('GET', '/api/commands'); $('commands').innerHTML = list.length ? list.map(entryHtml).join('') : '<span class="muted">Nothing received yet.</span>'; }
+async function loadLog() { const list = await api('GET', '/api/log'); $('logList').innerHTML = list.map(entryHtml).join(''); }
+$('logClear').onclick = () => { $('logList').innerHTML = ''; };
+
+// One stream carries log lines, live connection status and test progress.
+const events = new EventSource('/api/events');
+events.onmessage = (m) => {
+  const e = JSON.parse(m.data);
+  if (e.kind === 'status') { renderConnection(e.status); return; }
+  $('logList').insertAdjacentHTML('afterbegin', entryHtml(e));
+  if (e.kind === 'command') $('commands').insertAdjacentHTML('afterbegin', entryHtml(e));
+  if (e.kind === 'connection' && e.level === 'bad') notifyDrop(e);
+  if (e.kind === 'conn-test') {
+    const i = testSteps.findIndex((s) => s.id === e.id);
+    const step = { id: e.id, label: e.label, status: e.status, detail: e.detail };
+    if (i >= 0) testSteps[i] = step; else testSteps.push(step);
+    renderTest();
+  }
+};
+// If the simulator server itself goes away, say so instead of leaving a stale green pill.
+events.onerror = () => { $('pill').className = 'pill bad'; $('pillText').textContent = 'Simulator server not reachable'; document.title = '⚠ PMS Simulator'; };
+events.onopen = () => { if (state) refresh().catch(() => {}); };
+
+setTab('setup');
+refresh().then(() => { loadLog(); loadCommands(); if (state.contracts.length) render().catch(() => {}); });
+</script>
+</body>
+</html>

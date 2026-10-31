@@ -1,0 +1,18 @@
+{
+  "name": "pms-simulator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Internal dev tool: mimics a PMS sync client against a PbN dev environment",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "ajv": "^8.17.1",
+    "ws": "^8.18.0"
+  }
+}
