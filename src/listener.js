@@ -10,6 +10,12 @@ const IDLE_LIMIT_MS = 70_000;
 // A connection that lasted this long counts as healthy, so the next drop starts the retry backoff from the beginning.
 const STABLE_MS = 10_000;
 
+function isAppointmentWithoutPatient(schemas, item) {
+  if (schemas?.[0]?.operation !== 'insert_appointment') return false;
+  const patientId = item.data?.[0]?.patient_id;
+  return patientId === null || patientId === undefined || patientId === '';
+}
+
 // Plays the PMS sync client's side of the socket: receives writeback commands from the web app and acks them.
 // The web app's socket server ignores anything the client sends, so acks go over HTTP (confirm_pms_write).
 export class Listener extends EventEmitter {
@@ -17,7 +23,7 @@ export class Listener extends EventEmitter {
     super();
     this.store = store;
     this.client = client;
-    this.settings = { ackMode: 'ok', ackDelayMs: 0, echoSync: true };
+    this.settings = { ackMode: 'ok', ackDelayMs: 0, echoSync: true, echoDelayMs: 5000 };
     this.commands = [];
     this.state = 'stopped';
     this.socket = null;
@@ -30,14 +36,16 @@ export class Listener extends EventEmitter {
     this.lastError = null;
     this.lastActivity = 0;
     this.watchdog = null;
+    this.draining = false;
   }
 
   status() {
     return { state: this.state, profile: this.profileName, settings: this.settings, received: this.commands.length, connectedAt: this.connectedAt, lastClose: this.lastClose, lastError: this.lastError, retry: this.retry };
   }
 
-  configure({ ackMode, ackDelayMs, echoSync }) {
+  configure({ ackMode, ackDelayMs, echoSync, echoDelayMs }) {
     if (echoSync !== undefined) this.settings.echoSync = Boolean(echoSync);
+    if (echoDelayMs !== undefined) this.settings.echoDelayMs = Math.max(0, Number(echoDelayMs) || 0);
     if (ackMode !== undefined) {
       if (!['ok', 'fail', 'none'].includes(ackMode)) throw new Error('ackMode must be ok, fail or none');
       this.settings.ackMode = ackMode;
@@ -152,10 +160,14 @@ export class Listener extends EventEmitter {
 
     const profile = this.client.requireProfile(this.profileName ?? undefined);
     const contract = this.store.getContract('confirm_pms_write', profile.pms);
-    const ok = ackMode === 'ok';
     const results = [];
 
     for (const item of commandData.data ?? []) {
+      // A PMS cannot book an appointment for a patient it does not have. The patient's own write is queued ahead of
+      // this one, so work through the queue first; the web app writes the appointment again once the patient is acked.
+      const noPatient = isAppointmentWithoutPatient(commandData.schemas, item);
+      if (noPatient && !this.draining) await this.drainQueue(item.operation_id);
+      const ok = ackMode === 'ok' && !noPatient;
       const plan = planItem(commandData.schemas);
       const rows = item.data ?? [];
       const assigned = [];
@@ -169,9 +181,35 @@ export class Listener extends EventEmitter {
       }));
       const result = await this.client.send('confirm_pms_write', { profileName: profile.name, body });
       results.push(result);
-      if (ok && this.settings.echoSync && result.response?.ok) await this.echo(plan[0].operation, item, assigned[0]);
+      if (ok && this.settings.echoSync && result.response?.ok) {
+        const echo = () => this.echo(plan[0].operation, item, assigned[0]);
+        // The web app finishes an ack in a background worker. A sync-back that lands before then inserts the same
+        // record the ack is about to insert, and the ack fails on the duplicate key (the booking then shows as deleted).
+        // A real PMS syncs back on its own schedule, seconds later, so wait the same way without holding up the next command.
+        if (this.settings.echoDelayMs > 0) setTimeout(echo, this.settings.echoDelayMs).unref?.();
+        else await echo();
+      }
     }
     return results;
+  }
+
+  // Processes everything else the web app has queued (the new patient's insert_patient) before the held appointment is answered.
+  async drainQueue(heldOperationId) {
+    this.draining = true;
+    try {
+      const result = await this.client.send('get_pms_updates', { profileName: this.profileName ?? undefined });
+      for (const commandData of result.response?.body?.update_pms_commands ?? []) {
+        const others = (commandData.data ?? []).filter((item) => item.operation_id !== heldOperationId);
+        if (!others.length) continue;
+        const command = { ...commandData, data: others };
+        this.record({ source: 'pull', message: { command: 'update_pms', command_data: command } });
+        await this.ack(command);
+      }
+    } catch (e) {
+      this.emit('log', { kind: 'error', at: new Date().toISOString(), error: `queue pull before appointment ${heldOperationId}: ${e.message}` });
+    } finally {
+      this.draining = false;
+    }
   }
 
   // A real PMS syncs a record it just created back to the web app. Failure here must not undo the ack that already went through.

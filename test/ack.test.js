@@ -10,7 +10,7 @@ import { Listener } from '../src/listener.js';
 
 // Command shapes below are what data_sync/.../pms_writer/*.py build for each PMS, and the assertions mirror what each
 // *_acknowledgement_received method requires. A stand-in web app records every request the simulator makes.
-async function harness(pms) {
+async function harness(pms, queue = []) {
   const requests = [];
   const server = http.createServer((req, res) => {
     const chunks = [];
@@ -19,7 +19,7 @@ async function harness(pms) {
       const raw = Buffer.concat(chunks).toString();
       requests.push({ method: req.method, url: req.url, body: raw ? JSON.parse(raw) : null });
       res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify({ status: 'OK' }));
+      res.end(JSON.stringify(req.url.startsWith('/data_sync/get_pms_updates') ? { update_pms_commands: queue } : { status: 'OK' }));
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -27,6 +27,7 @@ async function harness(pms) {
   store.saveProfile('local', { env: 'local', pms, baseUrl: `http://127.0.0.1:${server.address().port}`, wsUrl: 'ws://127.0.0.1:1', token: 'tok' });
   const listener = new Listener({ store, client: new Client(store) });
   listener.profileName = 'local';
+  listener.configure({ echoDelayMs: 0 });
   const acks = () => requests.filter((r) => r.url === '/data_sync/confirm_pms_write').map((r) => r.body);
   const syncs = () => requests.filter((r) => r.url !== '/data_sync/confirm_pms_write');
   return { listener, store, requests, acks, syncs, close: () => server.close() };
@@ -56,6 +57,36 @@ for (const pms of ['opendental', 'dentrix', 'eaglesoft']) {
     } finally { h.close(); }
   });
 }
+
+test('an appointment with no patient first works through the queued new-patient write, then is refused instead of booked for nobody', async () => {
+  const held = insertAppointment(300, { patient_id: null });
+  const patient = insertPatient(299, { first_name: 'John', last_name: 'Doe' });
+  const h = await harness('opendental', [patient, held]);
+  try {
+    await h.listener.ack(held);
+    const [patientAck, appointmentAck] = h.acks();
+    assert.equal(patientAck.operation_id, 299, 'the patient is answered before the held appointment');
+    assert.ok(Number(patientAck.elements[0].inserted_primary_key) > 0);
+    assert.equal(appointmentAck.operation_id, 300);
+    assert.equal(appointmentAck.elements[0].inserted_primary_key, '', 'no id, so the web app does not record an appointment for nobody');
+    assert.equal(h.acks().length, 2, 'the held appointment is not answered twice');
+    const synced = h.syncs().filter((r) => r.url === '/data_sync/update/patient');
+    assert.equal(synced[0].body[0].first_name, 'John');
+    assert.equal(synced[0].body[0].patient_id, patientAck.elements[0].inserted_primary_key);
+  } finally { h.close(); }
+});
+
+test('the sync-back waits for echoDelayMs, so it cannot reach the web app before the ack has been processed', async () => {
+  const h = await harness('opendental');
+  try {
+    h.listener.configure({ echoDelayMs: 150 });
+    await h.listener.ack(insertPatient(400));
+    assert.equal(h.syncs().length, 0, 'nothing is synced back while the ack is still being processed');
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(h.syncs().length, 1);
+    assert.equal(h.syncs()[0].url, '/data_sync/update/patient');
+  } finally { h.close(); }
+});
 
 test('a resent writeback gets the id it got the first time, so the web app never sees two ids for one appointment', async () => {
   const h = await harness('opendental');
