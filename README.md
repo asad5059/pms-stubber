@@ -22,8 +22,11 @@ Data (profiles with tokens, contract overrides, flows, id counters) is stored as
 2. **Test**: click **Run test**. It checks, in order: the profile is complete and allowed; the web app accepts the practice token (and that it belongs to the chosen practice); the sync server accepts the socket; and the web app's own Sync Status reports the "2-way connection" (`/api/<practice id>/settings/pms_sync_info/`, the same data as the Settings panel). The optional round trip asks the web app to send "Request Data Update Now" and checks it arrives here; it leaves a queued data request on the practice.
 3. **Connect / Disconnect** (top right) opens or closes the socket. The pill beside it always shows the state, and the Test tab mirrors the web app's panel. If the connection drops, a red banner stays up until it is back, the page title gets a warning mark, the Test tab's history records it, and (if ticked) a desktop notification pops up. The socket reconnects on its own.
 4. **Send**: run the "Visit" scenario (new patient, appointment, check-in, seated, completed), or send a single message. A body that breaks its schema is blocked unless you tick "send anyway", because the web app answers `OK` before processing and fails silently in Celery.
-5. **Receive**: writebacks the web app pushes appear here and are acknowledged (success / error / none, optional delay).
-6. **Advanced**: edit any message format (JSON schema + body template, with history and "Reset to built-in"), run the format self-test after pulling new backend code, edit the scenario, and set the safety settings.
+5. **Receive**: writebacks the web app pushes appear here and are acknowledged (success / error / none, optional delay). Each command shows whether its ack went through (Acked, Acked as error, Ack rejected, Not acked), and can be filtered by that, by source (socket / pull), by operation, or by free-text search. The tab badge counts commands that arrived while you were elsewhere.
+6. **Log**: everything the simulator sent, received or noticed, one line per entry with a category (Sent, Received, Acks, Socket, Connection, Tests, System) and a severity colour. Filter by severity (Errors / Warnings / OK / Info), by category (a red dot marks categories with errors), or search the full content; open a row for the request, response and a Copy JSON button. The tab badge counts errors that arrived while you were elsewhere.
+7. **First sync**: for a brand-new practice, build and upload the PMS reference data (operatories, providers, appointment types, ...). See below.
+8. **Appointments**: list the practice's appointments for a day and move them between states with a dropdown, reviewing and editing the JSON before it is sent. See below.
+9. **Advanced**: edit any message format (JSON schema + body template, with history and "Reset to built-in"), run the format self-test after pulling new backend code, edit the scenario, and set the safety settings.
 
 ### What "connected" means
 
@@ -39,12 +42,13 @@ The web app answers every ack and sync with 200 and then processes it in a Celer
 - After a new patient or appointment is acked, the simulator syncs it back (`update_patient` / `update_appointment`) with the values of that written row, under the id it returned. The checkbox on the Receive tab turns this off.
 - PMS patient ids are strings everywhere (`{{str:...}}` in the templates). A JSON number is accepted with 200 and then fails in the worker.
 
-**Local workers.** Acks are consumed from the `pms_confirm_write` queue and syncs from `pms_write_update`. `docker-compose.yml` has a service for the second one only, so locally run both or nothing is ever applied:
+**Local workers.** Acks are consumed from the `pms_confirm_write` queue and syncs from `pms_write_update`. Run both or nothing is ever applied: the web app answers every ack with 200 whether or not a worker is listening, so a missing `pms_confirm_write` worker looks like "the appointment for a new patient never reaches the PMS" (the patient's ack is never processed, so the web app never re-queues the appointment with the patient's id). Both services are in the web app's compose files and are lost whenever the stack is recreated:
 
 ```
-docker compose --profile workers up -d celery_pms_write_update
-docker compose --profile workers run -d --no-deps --name pbn_pms_confirm_write_worker celery_main celery -A practicenumbers worker --pool=threads --concurrency=1 --loglevel=info --queues=pms_confirm_write -Ofair
+docker compose --profile workers up -d --no-deps celery_pms_write_update celery_pms_confirm_write
 ```
+
+To check which queues have a consumer: `docker exec practicenumbers_webapp-django-1 celery -A practicenumbers inspect active_queues`.
 
 Template placeholders: `{{now}}`, `{{now+2h}}`, `{{seq:name}}`, `{{uuid}}`, `{{pick:a|b}}`, `{{rand:1-9}}`, `{{faker:first|last|email|phone|birthdate}}`, `{{var:name}}`, `{{str:var:name}}` (as text), `{{profile.field}}`, and fallbacks `{{var:x || profile.y || 1}}`.
 
@@ -54,9 +58,36 @@ Template placeholders: `{{now}}`, `{{now+2h}}`, `{{seq:name}}`, `{{uuid}}`, `{{p
 - Generated emails use `@example.test` and phones use the reserved 555-01xx range.
 - Never point it at production.
 
+## First sync (new practice)
+
+A new practice has no operatories, providers, appointment types or confirmation statuses until the PMS client uploads its database once. The **First sync** tab does that for Open Dental:
+
+1. Edit the lists (a standard 6-operatory, 3-provider practice is preloaded; saved per profile). Block types, billing types, payment types and fee schedules are under "Other lists".
+2. **Send first sync** asks `GET /data_sync/get_schema?pms_version=...&update_type=full&force_update=1` which tables the web app wants, builds a SQLite file with a `PN_Metadata` row and **every** requested table (the loader fails the whole sync on a missing one; unfilled tables are empty), uploads it with one `PUT /data_sync/update_practice`, then polls `get_schema` until the practice's `last_update` appears.
+3. The web app then creates its chairs, patient-flow locations and team-messaging users from the operatories. It does **not** create the patient-flow state to PMS status mapping; set that in the web app (the confirmation status ids 2 and 3 match the Setup defaults for check-in and seated).
+
+Things that bite:
+
+- A `micro` upload cannot do this: it only carries patients, appointments, procedures and schedules, and its transform skips the reference data. Only a `full` file populates operatories and providers.
+- Every column is sent as text. The loader calls string methods on each value, so a number fails in Celery after the 200.
+- The upload is answered before it is processed. "Uploaded, not confirmed" usually means no Celery worker is consuming the default queue (the `workers` profile in the README above only starts the writeback queues).
+- On a web app that is not in DEBUG mode, the first sync emails and texts the practice owner and posts to Slack. Use your own test practice and a harmless owner contact.
+- Re-sending replaces the practice's PMS data with the file's contents, which is only the lists above.
+- Needs Node 22.13 or later (built-in `node:sqlite`). Provider hours (`schedule`, `scheduleop`) are not generated yet.
+
+## Appointments (move a visit along without writing JSON)
+
+The **Appointments** tab lists the connected practice's appointments for a day, from `GET /patient_flow/api/v2/<practice id>/patient_flow_appointments/?query_date=MM/DD/YYYY` (the list the Patient Flow board uses; it falls back to the older `/patient_flow/api/<practice id>/...` path when a branch has no v2 list). This is a user endpoint, so it needs your own user token: sign in on Setup so the profile stores it. The practice's API token is refused.
+
+1. Pick a state in the **Move to** dropdown. It offers each PMS status (from the First sync confirmation statuses; the profile's check-in and seated codes are marked) and **Completed** (`status: "C"`). The **Operatory** dropdown is for seating.
+2. **Review & send** opens a modal with the exact JSON built from the `update_appointment_status` message format. Edit it freely, or press "Rebuild from the dropdown" to start over. Nothing is sent until you press Send, and invalid JSON blocks the send. A body that fails the schema is blocked unless you tick "send anyway".
+3. The web app answers before it processes, so the list reloads a moment after a successful send; the state it shows is what the worker has applied so far.
+
+The modal sends whatever is in the box, and the body comes from the message format on the Advanced tab, so a changed web app payload needs no code change here. Cancelling, breaking or rescheduling an appointment is not in the dropdown yet: those go through `update_appointment`, which needs the full appointment body.
+
 ## Not built yet
 
-Practice Setup (operatories/chairs, providers, appointment types, PMS-status mappings, readiness checklist), Send+Verify against the database, day simulator, fault injection. See the plan in `~/.claude/plans/20261027_1040--NOJIRA-pms-simulator-desktop-app.md`.
+Practice Setup beyond the first sync (PMS-status mappings, readiness checklist), first sync for EagleSoft and Dentrix, provider hours, Send+Verify against the database, day simulator, fault injection. See the plan in `~/.claude/plans/20261027_1040--NOJIRA-pms-simulator-desktop-app.md`.
 
 ## Running the web app's sync server on Windows
 

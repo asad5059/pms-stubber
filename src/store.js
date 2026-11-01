@@ -138,6 +138,23 @@ export class Store {
     this.write('flows', data);
   }
 
+  // ---- first-sync reference data (operatories, providers, ...), one set per profile; null until the user saves one
+  getFirstSync(profileName) {
+    return this.read('first-sync', { profiles: {} }).profiles[profileName] ?? null;
+  }
+
+  saveFirstSync(profileName, data) {
+    const all = this.read('first-sync', { profiles: {} });
+    all.profiles[profileName] = data;
+    this.write('first-sync', all);
+  }
+
+  resetFirstSync(profileName) {
+    const all = this.read('first-sync', { profiles: {} });
+    delete all.profiles[profileName];
+    this.write('first-sync', all);
+  }
+
   // ---- id counters: simulated ids start at the profile's idBase so they do not collide with real PMS ids
   nextSeq(profileName, name, base = 9000000) {
     const counters = this.read('counters', {});

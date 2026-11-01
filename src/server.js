@@ -10,6 +10,8 @@ import { runConnectionTest } from './connectiontest.js';
 import { ConnectionMonitor } from './monitor.js';
 import { Listener } from './listener.js';
 import { runFlow } from './flow.js';
+import { fetchAppointments, operatoryOptions, transitionOptions } from './appointments.js';
+import { FIRST_SYNC_PMS, openDentalRows, presetData, runFirstSync, validateData, withDefaults } from './firstsync.js';
 import { Store } from './store.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -24,13 +26,14 @@ const SAMPLE_ACK_CONTEXT = {
   row: {},
 };
 
-export function createApp({ dataDir = process.env.PMS_SIM_DATA ?? path.join(ROOT, 'data') } = {}) {
+export function createApp({ dataDir = process.env.PMS_SIM_DATA ?? path.join(ROOT, 'data'), firstSyncPollMs } = {}) {
   const store = new Store(dataDir);
   const client = new Client(store);
   const listener = new Listener({ store, client });
   const monitor = new ConnectionMonitor({ store, listener });
   const log = [];
   const streams = new Set();
+  let firstSyncRunning = false;
 
   const push = (entry) => {
     log.unshift(entry);
@@ -168,6 +171,53 @@ export function createApp({ dataDir = process.env.PMS_SIM_DATA ?? path.join(ROOT
       monitor.poll();
       return result;
     },
+    // First sync: the reference data a new practice gets from the PMS (operatories, providers, ...), edited here and uploaded as a SQLite file.
+    'GET /api/first-sync': () => {
+      const profile = client.requireProfile();
+      const saved = store.getFirstSync(profile.name);
+      const data = saved ? withDefaults(saved) : presetData();
+      return { data, saved: Boolean(saved), supported: FIRST_SYNC_PMS.includes(profile.pms), pms: profile.pms, errors: validateData(data), running: firstSyncRunning };
+    },
+    'PUT /api/first-sync': ({ body }) => {
+      const profile = client.requireProfile();
+      store.saveFirstSync(profile.name, body);
+      return { errors: validateData(withDefaults(body)) };
+    },
+    // The rows that would go into the file for the given lists (before the web app's own table list is known).
+    'POST /api/first-sync/preview': ({ body }) => ({ errors: validateData(withDefaults(body)), rows: openDentalRows(withDefaults(body)) }),
+    'DELETE /api/first-sync': () => {
+      store.resetFirstSync(client.requireProfile().name);
+      return { data: presetData() };
+    },
+    'POST /api/first-sync/run': async () => {
+      const profile = client.requireProfile();
+      if (firstSyncRunning) throw new Error('A first sync is already running');
+      firstSyncRunning = true;
+      try {
+        const result = await runFirstSync({
+          profile, data: withDefaults(store.getFirstSync(profile.name) ?? {}), guard: (p) => client.guard(p), pollMs: firstSyncPollMs,
+          onStep: (s) => { if (s.status !== 'running') push({ kind: 'first-sync', at: new Date().toISOString(), ...s }); },
+        });
+        if (result.needsApproval) throw Object.assign(new Error(result.error), { needsApproval: true, hosts: result.hosts });
+        if (result.error) push({ kind: 'first-sync', at: new Date().toISOString(), id: 'result', label: 'First sync', status: 'fail', detail: result.error });
+        return result;
+      } finally { firstSyncRunning = false; }
+    },
+
+    // The connected practice's appointments for one day, plus what the Appointments tab's drop-downs offer.
+    'GET /api/appointments': async ({ query }) => {
+      const profile = client.requireProfile();
+      const target = client.guard(profile);
+      if (!target.ok) throw Object.assign(new Error(target.reason), { needsApproval: target.needsApproval, hosts: target.hosts });
+      const { rows, count } = await fetchAppointments({ profile, date: query.get('date') });
+      const lists = FIRST_SYNC_PMS.includes(profile.pms) ? withDefaults(store.getFirstSync(profile.name) ?? {}) : {};
+      return {
+        rows, count,
+        transitions: transitionOptions({ profile, statuses: lists.confirmationStatuses ?? [] }),
+        operatories: operatoryOptions({ operatories: lists.operatories ?? [], rows }),
+      };
+    },
+
     'POST /api/listener/start': () => { listener.start(); return listener.status(); },
     'POST /api/listener/stop': () => { listener.stop(); return listener.status(); },
     'PUT /api/listener/settings': ({ body }) => ({ settings: listener.configure(body) }),

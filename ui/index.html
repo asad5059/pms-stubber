@@ -5,8 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PMS Simulator</title>
 <style>
-  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#6a737d; --card:#fff; --line:#d8dde3; --accent:#2457d6; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --idle:#8b949e; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e8eb; --muted:#9aa4ad; --card:#1d2125; --line:#33393f; --accent:#6d9cff; --ok:#4cc26b; --bad:#ff7b72; --warn:#e3b341; --idle:#6a737d; } }
+  :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#6a737d; --card:#fff; --line:#d8dde3; --accent:#2457d6; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --idle:#8b949e;
+    --c-sent:#2457d6; --c-received:#8250df; --c-ack:#0a7ea4; --c-socket:#57606a; --c-connection:#bf5b04; --c-test:#b4337a; --c-system:#6a737d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14171a; --fg:#e6e8eb; --muted:#9aa4ad; --card:#1d2125; --line:#33393f; --accent:#6d9cff; --ok:#4cc26b; --bad:#ff7b72; --warn:#e3b341; --idle:#6a737d;
+    --c-sent:#6d9cff; --c-received:#b392f0; --c-ack:#56c2e6; --c-socket:#9aa4ad; --c-connection:#f0883e; --c-test:#f778ba; --c-system:#9aa4ad; } }
   * { box-sizing:border-box; }
   body { margin:0; font:14px/1.45 system-ui,Segoe UI,sans-serif; background:var(--bg); color:var(--fg); }
   header { display:flex; align-items:center; gap:16px; padding:10px 16px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
@@ -65,6 +67,57 @@
   .tip p { margin:0 0 6px; } .tip p:last-child { margin-bottom:0; }
   .tip code { font:11px ui-monospace,Consolas,monospace; background:var(--bg); padding:1px 4px; border-radius:4px; word-break:break-all; }
   fieldset { border:1px solid var(--line); border-radius:8px; margin:10px 0; padding:10px 12px; } legend { padding:0 6px; color:var(--muted); font-size:12px; }
+
+  /* log + receive inspector */
+  .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:8px; }
+  .toolbar input[type=search] { flex:1; min-width:200px; }
+  .toolbar .count { color:var(--muted); font-size:12px; margin-left:auto; }
+  .segs, .chips { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:8px; }
+  .seg, .fchip { display:inline-flex; align-items:center; gap:6px; padding:2px 10px; border-radius:999px; font-size:12px; }
+  .seg { color:var(--lv, var(--fg)); }
+  .seg.on { background:var(--lv, var(--accent)); border-color:var(--lv, var(--accent)); color:var(--bg); }
+  .fchip.on { border-color:var(--accent); color:var(--accent); background:color-mix(in srgb, var(--accent) 14%, transparent); }
+  .fchip.zero { opacity:.5; }
+  .n { opacity:.75; font-variant-numeric:tabular-nums; }
+  .dotbad { width:7px; height:7px; border-radius:50%; background:var(--bad); }
+  .chip-group { color:var(--muted); font-size:11px; text-transform:uppercase; letter-spacing:.04em; margin:0 2px 0 6px; } .chip-group:first-child { margin-left:0; }
+  .lv-bad { --lv:var(--bad); } .lv-warn { --lv:var(--warn); } .lv-ok { --lv:var(--ok); } .lv-info { --lv:var(--idle); }
+  .cat-sent { --cat:var(--c-sent); } .cat-received { --cat:var(--c-received); } .cat-ack { --cat:var(--c-ack); } .cat-socket { --cat:var(--c-socket); }
+  .cat-connection { --cat:var(--c-connection); } .cat-test { --cat:var(--c-test); } .cat-system { --cat:var(--c-system); }
+  .ev { border:1px solid var(--line); border-left:3px solid var(--lv, var(--idle)); border-radius:6px; margin-bottom:4px; background:var(--card); }
+  .ev[open] { background:color-mix(in srgb, var(--lv, var(--idle)) 5%, var(--card)); }
+  .ev > summary { list-style:none; display:flex; align-items:center; gap:10px; padding:6px 10px; color:var(--fg); font-size:13px; }
+  .ev > summary::-webkit-details-marker { display:none; }
+  .ev > summary::before { content:'▸'; color:var(--muted); width:10px; flex:none; }
+  .ev[open] > summary::before { content:'▾'; }
+  .ev-time { color:var(--muted); font:12px ui-monospace,Consolas,monospace; flex:none; }
+  .badge { flex:none; min-width:76px; text-align:center; font-size:11px; font-weight:600; padding:1px 7px; border-radius:4px; color:var(--cat); background:color-mix(in srgb, var(--cat) 14%, transparent); }
+  .ev-main { flex:1; min-width:0; display:flex; flex-direction:column; }
+  .ev-title { font-weight:600; overflow-wrap:anywhere; }
+  .ev-sub { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .chip { flex:none; font-size:11px; padding:0 8px; border-radius:999px; border:1px solid var(--lv, var(--idle)); color:var(--lv, var(--idle)); }
+  .ev-body { padding:0 12px 10px 26px; }
+  .ev-body:empty { padding:0; }
+  .ev-tools { display:flex; justify-content:flex-end; margin-top:6px; } .ev-tools button { font-size:12px; padding:2px 8px; }
+  .ev-label { font-size:11px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:8px 0 3px; }
+  .ev-body pre { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:8px; max-height:320px; overflow:auto; }
+  .empty { color:var(--muted); padding:18px 0; text-align:center; }
+  .nbadge { display:inline-block; min-width:16px; margin-left:6px; padding:0 5px; border-radius:999px; font-size:11px; line-height:16px; background:var(--accent); color:var(--bg); }
+  .nbadge[hidden] { display:none; }
+  .nbadge.bad { background:var(--bad); }
+  /* appointments + payload modal */
+  dialog { border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); width:min(760px,94vw); padding:16px 18px; }
+  dialog::backdrop { background:rgba(0,0,0,.45); }
+  dialog h2 { font-size:15px; margin:0 0 6px; }
+  dialog textarea { min-height:240px; }
+  .chipx { display:inline-block; padding:0 8px; border-radius:999px; border:1px solid var(--line); font-size:12px; color:var(--muted); }
+  /* first sync lists */
+  .etable { border-collapse:collapse; width:100%; margin-bottom:8px; }
+  .etable th { text-align:left; font-weight:400; color:var(--muted); font-size:12px; padding:2px 6px 2px 0; }
+  .etable td { padding:2px 6px 2px 0; vertical-align:middle; }
+  .etable input:not([type=checkbox]):not([type=color]), .etable select { width:100%; min-width:70px; }
+  .etable input[type=color] { padding:0; width:36px; height:28px; }
+  @media (max-width:600px) { .ev > summary { flex-wrap:wrap; } .ev-main { flex-basis:60%; } }
 </style>
 </head>
 <body>
@@ -166,6 +219,37 @@
     </div>
   </section>
 
+  <!-- FIRST SYNC -->
+  <section id="firstsync">
+    <div class="card" id="fsIntro">
+      <h2>First sync <span class="muted" style="font-weight:400">what a new practice gets from the PMS</span></h2>
+      <p class="muted" style="margin:0 0 10px">A new practice has no operatories, providers or appointment types until the PMS client uploads its database once. This builds that upload from the lists below (everything else in the database is sent empty) and sends it. The web app then creates its chairs, patient-flow locations and messaging users from it.</p>
+      <p class="warn" style="margin:0 0 10px">Use your own test practice. The upload replaces the practice's PMS data. On a web app that is not in DEBUG mode, the first sync also emails and texts the practice owner (password reset and code word) and posts to Slack.</p>
+      <div class="row">
+        <button class="primary" id="fsRun" data-testid="first-sync-run">Send first sync</button>
+        <button id="fsSave" data-testid="first-sync-save">Save lists</button>
+        <button id="fsPreviewBtn" data-testid="first-sync-preview">Show rows that will be sent</button>
+        <button id="fsReset" data-testid="first-sync-reset">Reset to standard practice</button>
+        <span id="fsState" class="muted"></span>
+      </div>
+      <div id="fsErrors" class="bad" data-testid="first-sync-errors"></div>
+      <ul class="steps" id="fsSteps" data-testid="first-sync-steps"></ul>
+      <div id="fsSummary" style="margin-top:8px"></div>
+      <div id="fsPreview" data-testid="first-sync-preview-rows"></div>
+    </div>
+    <div id="fsEditor" data-testid="first-sync-editor"></div>
+  </section>
+
+  <!-- APPOINTMENTS -->
+  <section id="appts">
+    <div class="card">
+      <h2>Appointments <span class="muted" style="font-weight:400">in the connected practice</span></h2>
+      <p class="muted" style="margin:0 0 10px">Loaded from the web app for the day you pick (the same list the Patient Flow board uses). Choose a state for an appointment and the message is built for you. Before it is sent you review the exact JSON and can edit it, so a changed web app format never blocks you.</p>
+      <div class="row"><label for="apDate">Date</label><input type="date" id="apDate" data-testid="appts-date"><button id="apLoad" data-testid="appts-load">Load</button><span id="apState" class="muted"></span></div>
+      <div id="apList" data-testid="appts-list"></div>
+    </div>
+  </section>
+
   <!-- SEND -->
   <section id="send">
     <div class="card">
@@ -202,11 +286,23 @@
           <input type="checkbox" id="echoSync" checked> then sync the new record back</label>
         <button id="ackSave">Apply</button></div>
     </div>
-    <div class="card"><div id="commands"></div></div>
+    <div class="card">
+      <div class="toolbar"><input id="cmdSearch" type="search" placeholder="Search operation, id, patient, any field..." data-testid="receive-search"><button type="button" id="cmdReset" hidden>Reset filters</button><span class="count" id="cmdCount"></span></div>
+      <div class="segs" id="cmdSegs" data-testid="receive-ack-filter"></div>
+      <div class="chips" id="cmdChips" data-testid="receive-chips"></div>
+      <div id="commands" data-testid="receive-list"></div>
+    </div>
   </section>
 
   <!-- LOG -->
-  <section id="log"><div class="card"><div class="row"><button id="logClear">Clear view</button></div><div id="logList"></div></div></section>
+  <section id="log">
+    <div class="card">
+      <div class="toolbar"><input id="logSearch" type="search" placeholder="Search path, message, id, error, any field..." data-testid="log-search"><button type="button" id="logReset" hidden>Reset filters</button><button type="button" id="logClear">Clear view</button><span class="count" id="logCount"></span></div>
+      <div class="segs" id="logSegs" data-testid="log-level-filter"></div>
+      <div class="chips" id="logChips" data-testid="log-chips"></div>
+      <div id="logList" data-testid="log-list"></div>
+    </div>
+  </section>
 
   <!-- ADVANCED -->
   <section id="advanced">
@@ -237,9 +333,20 @@
   </section>
 </main>
 
+<dialog id="apModal" data-testid="appts-modal">
+  <h2 id="apModalTitle">Review the message</h2>
+  <p class="muted" id="apModalInfo" style="margin:0 0 8px"></p>
+  <label for="apBody">Request body (editable). It is sent exactly as written.</label>
+  <textarea id="apBody" spellcheck="false" data-testid="appts-body"></textarea>
+  <div class="row" style="margin-top:6px"><span id="apValidation"></span></div>
+  <div class="row"><label><input type="checkbox" id="apForce"> send even if the body does not match the schema</label></div>
+  <div class="row"><button class="primary" id="apSend" data-testid="appts-send">Send</button><button id="apReset">Rebuild from the dropdown</button><button id="apClose">Close</button></div>
+  <pre id="apResult" data-testid="appts-result"></pre>
+</dialog>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const tabs = [['setup', 'Setup'], ['test', 'Test'], ['send', 'Send'], ['receive', 'Receive'], ['log', 'Log'], ['advanced', 'Advanced']];
+const tabs = [['setup', 'Setup'], ['test', 'Test'], ['firstsync', 'First sync'], ['appts', 'Appointments'], ['send', 'Send'], ['receive', 'Receive'], ['log', 'Log'], ['advanced', 'Advanced']];
 let state = null;
 let connection = null;
 
@@ -268,12 +375,29 @@ async function guarded(fn) {
 }
 const clearBanner = () => { $('banner').style.display = 'none'; };
 
+// What each tab collected while it was not on screen: errors for the Log, new commands for Receive.
+const unseen = { log: 0, receive: 0 };
+let currentTab = 'setup';
+function renderBadges() {
+  for (const t of Object.keys(unseen)) {
+    const badge = document.querySelector(`[data-tab="${t}"] .nbadge`);
+    badge.hidden = !unseen[t];
+    badge.textContent = unseen[t] > 99 ? '99+' : unseen[t];
+  }
+}
+
 function setTab(name) {
+  currentTab = name;
+  if (name in unseen) unseen[name] = 0;
+  renderBadges();
+  renderActive();
+  if (name === 'appts' && state?.active && !apData) loadAppointments().catch(() => {});
+  if (name === 'firstsync') loadFirstSync().catch((e) => { $('fsState').textContent = e.message; });
   for (const [t] of tabs) { $(t).classList.toggle('on', t === name); document.querySelector(`[data-tab="${t}"]`).classList.toggle('on', t === name); }
   clearBanner();
 }
-$('nav').innerHTML = tabs.map(([t, label]) => `<button data-tab="${t}" data-testid="tab-${t}">${label}</button>`).join('');
-$('nav').addEventListener('click', (e) => e.target.dataset.tab && setTab(e.target.dataset.tab));
+$('nav').innerHTML = tabs.map(([t, label]) => `<button data-tab="${t}" data-testid="tab-${t}">${label}${t in unseen ? `<span class="nbadge${t === 'log' ? ' bad' : ''}" hidden></span>` : ''}</button>`).join('');
+$('nav').addEventListener('click', (e) => e.target.closest('[data-tab]') && setTab(e.target.closest('[data-tab]').dataset.tab));
 
 const opt = (value, label, sel) => `<option value="${esc(value)}" ${sel ? 'selected' : ''}>${esc(label)}</option>`;
 const clock = (iso) => new Date(iso).toLocaleTimeString();
@@ -342,7 +466,10 @@ function notifyDrop(entry) {
 
 // ---------- refresh ----------
 async function refresh() {
+  const previous = state?.active;
   state = await api('GET', '/api/state');
+  // The first-sync lists belong to one profile, so another profile starts from its own.
+  if (previous !== state.active) { fsData = null; fsDirty = false; apData = null; }
   $('profileRow').style.display = state.profiles.length > 1 ? 'flex' : 'none';
   $('profileSelect').innerHTML = state.profiles.map((p) => opt(p.name, `${p.name} (${p.env})`, p.name === state.active)).join('');
   showProfile();
@@ -382,6 +509,7 @@ for (const el of document.querySelectorAll('.info[data-tip]')) {
 const KNOWN_PMS = ['opendental', 'eaglesoft', 'dentrix'];
 const FIELDS = { name: 'fName', env: 'fEnv', pms: 'fPms', baseUrl: 'fBaseUrl', wsUrl: 'fWsUrl', clinicNum: 'fClinic', idBase: 'fIdBase', defaultChairNum: 'fChair', defaultProviderId: 'fProvider', defaultAppointmentTypeId: 'fApptType', httpAuthScheme: 'fScheme', loginEmail: 'fEmail' };
 let editing = null; // the stored profile being edited, or null for a new one
+let practicesLoaded = false; // the Practice list came from the login currently typed, not just the saved profile
 
 function uniqueName(base) {
   let name = base, n = 2;
@@ -400,6 +528,7 @@ function showProfile() {
   $('fCheckIn').value = p.statusIds?.check_in ?? ''; $('fSeated').value = p.statusIds?.seated ?? '';
   $('fName').readOnly = Boolean(editing);
   $('fToken').value = ''; $('fPassword').value = ''; $('fPracticeUid').value = '';
+  practicesLoaded = false;
   fillPractices(p.practiceUid ? [{ uid: p.practiceUid, id: p.practiceId, name: p.practiceName ?? p.practiceUid }] : [], p.practiceUid);
   $('fToken').placeholder = editing?.token ? 'Stored: leave blank to keep' : 'Only if the login does not work';
   $('fPassword').placeholder = editing?.token ? 'Stored token in use' : '';
@@ -422,6 +551,14 @@ $('fPractice').onchange = () => {
   if (KNOWN_PMS.includes(pms)) $('fPms').value = pms;
 };
 
+// The list belongs to the login that fetched it: a changed password reloads it, a changed email alone marks it stale.
+$('fPassword').onchange = () => { if ($('fPassword').value && $('fEmail').value.trim()) $('practiceLoad').onclick(); };
+$('fEmail').onchange = () => {
+  practicesLoaded = false;
+  if ($('fPassword').value) $('practiceLoad').onclick();
+  else $('hPractice').textContent = 'The email changed: enter its password, then load practices.';
+};
+
 $('practiceLoad').onclick = async () => {
   clearErrors();
   const typedPassword = Boolean($('fPassword').value);
@@ -436,6 +573,7 @@ $('practiceLoad').onclick = async () => {
     }));
     const keep = practices.some((p) => p.uid === $('fPractice').value) ? $('fPractice').value : (practices.length === 1 ? practices[0].uid : '');
     fillPractices(practices, keep);
+    practicesLoaded = true;
     $('fPractice').onchange();
     $('hPractice').textContent = practices.length ? `${practices.length} practice(s) found.` : 'This login has no practices. Paste a practice UID under Advanced.';
   } catch (e) { $('hPractice').textContent = ''; $('ePractice').textContent = e.message; }
@@ -484,6 +622,8 @@ function validateProfileForm() {
   else if (!editing && state.profiles.some((p) => p.name === name)) fail('fName', 'eName', 'A profile with this name already exists.');
   if (!$('fEnv').value) fail('fEnv', 'eEnv', 'Choose an environment.');
   if (!$('fPracticeUid').value.trim() && !$('fPractice').value) fail('fPractice', 'ePractice', 'Select a practice (load the list first) or paste a practice UID under Advanced.');
+  // A different login has its own practices; the dropdown would still show the saved profile's practice.
+  else if (editing && !$('fPracticeUid').value.trim() && !practicesLoaded && $('fEmail').value.trim() !== (editing.loginEmail ?? '')) fail('fPractice', 'ePractice', 'The email changed. Enter its password and load practices, then pick the practice.');
   // A stored or pasted token replaces the login; otherwise email + password are needed to fetch one.
   const hasToken = Boolean($('fToken').value.trim() || editing?.token);
   if (!$('fEmail').value.trim() && (!hasToken || $('fPassword').value)) fail('fEmail', 'eEmail', 'Email is required.');
@@ -555,6 +695,279 @@ $('testRun').onclick = async () => {
   finally { $('testRun').disabled = false; }
 };
 
+// ---------- first sync ----------
+// Each list is an editable table. `cols` are [key, label, kind]; the web app only needs these few fields per row.
+const FS_LISTS = [
+  { key: 'operatories', title: 'Operatories', hint: 'Each becomes a chair, a patient-flow location and a messaging user.',
+    cols: [['id', 'ID', 'num'], ['name', 'Name', 'text'], ['abbrev', 'Abbrev', 'text'], ['hygiene', 'Hygiene', 'bool'], ['hidden', 'Hidden', 'bool'], ['dentistId', 'Dentist', 'provider'], ['hygienistId', 'Hygienist', 'provider']],
+    blank: (rows) => ({ id: nextFsId(rows), name: '', abbrev: '', hygiene: false, hidden: false, dentistId: '', hygienistId: '' }) },
+  { key: 'providers', title: 'Providers', hint: 'Colour is what the schedule uses; "Hygienist" marks a secondary provider.',
+    cols: [['id', 'ID', 'num'], ['firstName', 'First name', 'text'], ['lastName', 'Last name', 'text'], ['abbr', 'Abbrev', 'text'], ['npi', 'NPI', 'text'], ['hygienist', 'Hygienist', 'bool'], ['color', 'Colour', 'color']],
+    blank: (rows) => ({ id: nextFsId(rows), firstName: '', lastName: '', abbr: '', npi: '', hygienist: false, color: 0x808080 }) },
+  { key: 'users', title: 'Users', hint: 'Open Dental logins. The "Write back provider ID" dropdown in the web app lists these, so it is empty without at least one.',
+    cols: [['id', 'ID', 'num'], ['username', 'User name', 'text'], ['providerId', 'Provider', 'provider']],
+    blank: (rows) => ({ id: nextFsId(rows), username: '', providerId: '' }) },
+  { key: 'appointmentTypes', title: 'Appointment types', cols: [['id', 'ID', 'num'], ['name', 'Name', 'text'], ['hidden', 'Hidden', 'bool']],
+    blank: (rows) => ({ id: nextFsId(rows), name: '', hidden: false }) },
+  { key: 'confirmationStatuses', title: 'Confirmation statuses', hint: 'These ids are what the patient-flow mapping calls PMS statuses. The Setup defaults for check-in and seated are 2 and 3.',
+    cols: [['id', 'ID', 'num'], ['name', 'Name', 'text']], blank: (rows) => ({ id: nextFsId(rows), name: '', value: '' }) },
+  { key: 'blockTypes', title: 'Schedule block types', hint: 'Value NS means no scheduling in the block. These share one id space with the adjustment, billing and payment types.', more: true,
+    cols: [['id', 'ID', 'num'], ['name', 'Name', 'text'], ['value', 'Value', 'text'], ['color', 'Colour', 'color']], blank: (rows) => ({ id: nextFsId(rows, 300), name: '', value: '', color: 0xc8c8c8 }) },
+  { key: 'adjustmentTypes', title: 'Adjustment types', hint: 'At least one is required: the web app adds its insurance write-off types after the highest id here.', more: true, cols: [['id', 'ID', 'num'], ['name', 'Name', 'text']], blank: (rows) => ({ id: nextFsId(rows, 400), name: '' }) },
+  { key: 'billingTypes', title: 'Billing types', more: true, cols: [['id', 'ID', 'num'], ['name', 'Name', 'text']], blank: (rows) => ({ id: nextFsId(rows, 100), name: '' }) },
+  { key: 'paymentTypes', title: 'Payment types', more: true, cols: [['id', 'ID', 'num'], ['name', 'Name', 'text']], blank: (rows) => ({ id: nextFsId(rows, 200), name: '' }) },
+  { key: 'feeSchedules', title: 'Fee schedules', hint: 'Providers use the first one.', more: true, cols: [['id', 'ID', 'num'], ['name', 'Name', 'text']], blank: (rows) => ({ id: nextFsId(rows), name: '' }) },
+];
+const FS_PRACTICE = [['title', 'Practice name'], ['address', 'Address'], ['address2', 'Address 2'], ['city', 'City'], ['state', 'State'], ['zip', 'Zip'], ['phone', 'Phone']];
+let fsData = null;
+let fsDirty = false;
+let fsSteps = [];
+
+const nextFsId = (rows, floor = 0) => Math.max(floor, ...rows.map((r) => Number(r.id) || 0)) + 1;
+const bgrToHex = (c) => `#${[c & 255, (c >> 8) & 255, (c >> 16) & 255].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+const hexToBgr = (h) => (parseInt(h.slice(5, 7), 16) << 16) + (parseInt(h.slice(3, 5), 16) << 8) + parseInt(h.slice(1, 3), 16);
+const providerOptions = (selected) => opt('', '(none)', !selected) + fsData.providers.map((p) => opt(p.id, `${p.id} · ${[p.firstName, p.lastName].filter(Boolean).join(' ') || 'unnamed'}`, String(p.id) === String(selected))).join('');
+
+function fsCell(list, row, rowIdx, [key, label, kind]) {
+  const at = `data-list="${list.key}" data-row="${rowIdx}" data-col="${key}" aria-label="${esc(label)} row ${rowIdx + 1}"`;
+  const v = row[key];
+  if (kind === 'bool') return `<input type="checkbox" ${at} ${v ? 'checked' : ''}>`;
+  if (kind === 'color') return `<input type="color" ${at} value="${bgrToHex(Number(v) || 0)}">`;
+  if (kind === 'provider') return `<select ${at}>${providerOptions(v)}</select>`;
+  return `<input ${at} value="${esc(v)}" ${kind === 'num' ? 'inputmode="numeric" size="6"' : ''}>`;
+}
+
+function renderFsList(list) {
+  const rows = fsData[list.key];
+  return `<table class="etable"><thead><tr>${list.cols.map((c) => `<th>${esc(c[1])}</th>`).join('')}<th></th></tr></thead><tbody>`
+    + rows.map((row, i) => `<tr>${list.cols.map((c) => `<td>${fsCell(list, row, i, c)}</td>`).join('')}<td><button type="button" data-remove="${list.key}" data-row="${i}" title="Remove this row">×</button></td></tr>`).join('')
+    + `</tbody></table><div class="row"><button type="button" data-add="${list.key}">Add</button>${list.hint ? `<span class="hint">${esc(list.hint)}</span>` : ''}</div>`;
+}
+
+function renderFsEditor() {
+  const card = (list) => `<div class="card"><h2>${esc(list.title)} <span class="muted" style="font-weight:400" data-count="${list.key}">${fsData[list.key].length}</span></h2><div data-list-body="${list.key}">${renderFsList(list)}</div></div>`;
+  $('fsEditor').innerHTML = `<div class="card"><h2>Practice</h2><div class="grid three">`
+    + FS_PRACTICE.map(([k, label]) => `<div class="field"><label>${label}</label><input data-practice="${k}" value="${esc(fsData.practice[k])}"></div>`).join('')
+    + `<div class="field"><label>OpenDental version</label><input data-pmsversion value="${esc(fsData.pmsVersion)}"></div></div></div>`
+    + FS_LISTS.filter((l) => !l.more).map(card).join('')
+    + `<details class="card"><summary>Other lists (adjustment types, block types, billing types, payment types, fee schedules)</summary><div style="margin-top:10px">${FS_LISTS.filter((l) => l.more).map(card).join('')}</div></details>`;
+}
+
+function markFsDirty() {
+  fsDirty = true; $('fsState').textContent = 'Unsaved changes';
+  clearTimeout(fsPreviewTimer);
+  fsPreviewTimer = setTimeout(() => renderFsPreview().catch(() => {}), 400);
+}
+function refreshFsProviderSelects() {
+  for (const el of $('fsEditor').querySelectorAll('select[data-col]')) {
+    const row = fsData[el.dataset.list][el.dataset.row];
+    el.innerHTML = providerOptions(row[el.dataset.col]);
+  }
+}
+
+// One handler for every cell: edits write straight into fsData, structural changes re-render only the list they touch.
+$('fsEditor').addEventListener('input', (e) => {
+  const t = e.target;
+  if (t.dataset.practice) fsData.practice[t.dataset.practice] = t.value;
+  else if (t.hasAttribute('data-pmsversion')) fsData.pmsVersion = t.value;
+  else if (t.dataset.list) {
+    const list = FS_LISTS.find((l) => l.key === t.dataset.list);
+    const kind = list.cols.find((c) => c[0] === t.dataset.col)[2];
+    fsData[list.key][t.dataset.row][t.dataset.col] = kind === 'bool' ? t.checked : kind === 'color' ? hexToBgr(t.value) : t.value;
+    if (list.key === 'providers') refreshFsProviderSelects();
+  } else return;
+  markFsDirty();
+});
+$('fsEditor').addEventListener('click', (e) => {
+  const add = e.target.closest('[data-add]');
+  const remove = e.target.closest('[data-remove]');
+  const key = add?.dataset.add ?? remove?.dataset.remove;
+  if (!key) return;
+  const list = FS_LISTS.find((l) => l.key === key);
+  if (add) fsData[key].push(list.blank(fsData[key]));
+  else {
+    const [gone] = fsData[key].splice(Number(remove.dataset.row), 1);
+    // An operatory must not keep pointing at a provider that no longer exists, and the select would hide it.
+    if (key === 'providers') {
+      for (const o of fsData.operatories) for (const col of ['dentistId', 'hygienistId']) if (String(o[col]) === String(gone.id)) o[col] = '';
+      for (const u of fsData.users) if (String(u.providerId) === String(gone.id)) u.providerId = '';
+    }
+  }
+  $('fsEditor').querySelector(`[data-list-body="${key}"]`).innerHTML = renderFsList(list);
+  $('fsEditor').querySelector(`[data-count="${key}"]`).textContent = fsData[key].length;
+  if (key === 'providers') refreshFsProviderSelects();
+  markFsDirty();
+});
+
+function renderFsSteps() {
+  $('fsSteps').innerHTML = fsSteps.map((s) => `<li data-testid="first-sync-step-${s.id}"><span class="mark ${MARK_CLASS[s.status]}">${MARK[s.status]}</span><div><div>${esc(s.label)}</div>${s.detail ? `<div class="detail">${esc(s.detail)}</div>` : ''}</div></li>`).join('');
+}
+
+async function loadFirstSync() {
+  if (!state?.active) { $('fsEditor').innerHTML = ''; $('fsRun').disabled = $('fsSave').disabled = $('fsReset').disabled = $('fsPreviewBtn').disabled = true; $('fsState').textContent = 'Create a profile on the Setup tab first.'; return; }
+  let out;
+  try { out = await api('GET', '/api/first-sync'); }
+  catch (e) {
+    $('fsEditor').innerHTML = '';
+    $('fsRun').disabled = $('fsSave').disabled = $('fsReset').disabled = $('fsPreviewBtn').disabled = true;
+    $('fsState').className = 'bad';
+    $('fsState').textContent = e.message === 'Not Found' ? 'The simulator server is older than this page and does not know the first-sync routes. Stop it (Ctrl-C) and start it again with npm start, then reload.' : e.message;
+    return;
+  }
+  $('fsState').className = 'muted';
+  if (fsDirty && fsData) return;
+  fsData = out.data;
+  $('fsRun').disabled = $('fsSave').disabled = $('fsReset').disabled = $('fsPreviewBtn').disabled = !out.supported;
+  $('fsState').textContent = out.supported ? (out.saved ? 'Saved lists for this profile.' : 'Standard practice, not saved yet.') : `Not available for ${out.pms}: the first sync is only built for Open Dental.`;
+  $('fsErrors').textContent = out.errors.join(' · ');
+  if (out.supported) { renderFsEditor(); renderFsPreview().catch(() => {}); } else $('fsEditor').innerHTML = '';
+}
+
+async function saveFirstSync() {
+  const out = await api('PUT', '/api/first-sync', fsData);
+  fsDirty = false;
+  $('fsErrors').textContent = out.errors.join(' · ');
+  $('fsState').textContent = out.errors.length ? 'Saved, but fix the problems above before sending.' : 'Saved.';
+  renderFsPreview().catch(() => {});
+  return out;
+}
+
+const fsCounts = () => FS_LISTS.filter((l) => !l.more).map((l) => `${fsData[l.key].length} ${l.title.toLowerCase()}`).join(', ');
+let fsPreviewTimer = null;
+async function renderFsPreview() {
+  const out = await api('POST', '/api/first-sync/preview', fsData);
+  const open = new Set([...$('fsPreview').querySelectorAll('details[open]')].map((d) => d.dataset.table));
+  const cell = (v) => esc(v === null || v === undefined ? '' : v);
+  $('fsPreview').innerHTML = `<p class="muted" style="margin:10px 0 4px">These rows go into the file, one table each. Every other table in the web app's list is sent empty. Column names are the Open Dental ones.</p>`
+    + Object.entries(out.rows).map(([table, rows]) => {
+      const cols = [...new Set(rows.flatMap((r) => Object.keys(r)))];
+      return `<details class="card" style="margin:6px 0" data-table="${esc(table)}"${open.has(table) ? ' open' : ''}><summary><b>${esc(table)}</b> · ${rows.length} row${rows.length === 1 ? '' : 's'}</summary>`
+        + `<div style="overflow:auto"><table class="etable"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map((r) => `<tr>${cols.map((c) => `<td>${cell(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+    }).join('');
+}
+$('fsPreviewBtn').onclick = () => renderFsPreview().catch((e) => { $('fsState').textContent = e.message; });
+
+$('fsSave').onclick = () => saveFirstSync().catch((e) => { $('fsState').textContent = e.message; });
+$('fsReset').onclick = async () => {
+  if (!confirm('Replace these lists with the standard practice? Your saved lists for this profile are discarded.')) return;
+  const out = await api('DELETE', '/api/first-sync');
+  fsData = out.data; fsDirty = false; renderFsEditor(); renderFsPreview().catch(() => {}); $('fsErrors').textContent = ''; $('fsState').textContent = 'Standard practice, not saved yet.';
+};
+$('fsRun').onclick = async () => {
+  if (!confirm(`Upload this practice database now?
+
+${fsCounts()}
+
+It replaces the PMS data of the active profile's practice (use your own test practice).`)) return;
+  fsSteps = []; renderFsSteps(); $('fsSummary').textContent = '';
+  $('fsRun').disabled = true; $('fsState').textContent = 'Running...';
+  try {
+    const saved = await saveFirstSync();
+    if (saved.errors.length) return;
+    $('fsState').textContent = 'Running...';
+    const out = await guarded(() => api('POST', '/api/first-sync/run'));
+    fsSteps = out.steps; renderFsSteps();
+    $('fsState').className = out.ok ? (out.confirmed ? 'ok' : 'warn') : 'bad';
+    $('fsState').textContent = !out.ok ? out.error : out.confirmed ? 'Done: the web app processed the first sync.' : 'Uploaded, but the web app has not reported finishing yet.';
+    if (out.summary) $('fsSummary').innerHTML = `<details><summary>Tables in the file</summary><pre>${esc(out.summary.tables.map((t) => `${t.name}: ${t.rows} row${t.rows === 1 ? '' : 's'}`).join('\n'))}</pre></details>`;
+  } catch (e) { $('fsState').className = 'bad'; $('fsState').textContent = e.message; }
+  finally { $('fsRun').disabled = false; }
+};
+
+// ---------- appointments ----------
+const AP_CONTRACT = 'update_appointment_status';
+let apData = null;
+let apPending = null;   // the dropdown choice the open modal was built from
+
+const apTime = (iso) => (iso ? String(iso).slice(11, 16) : '');
+const apIsoToday = () => { const d = new Date(); const p = (n) => String(n).padStart(2, '0'); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`; };
+
+function renderAppointments() {
+  if (!apData) { $('apList').innerHTML = ''; return; }
+  if (!apData.rows.length) { $('apList').innerHTML = '<div class="empty">No appointments for this day.</div>'; return; }
+  const transitions = apData.transitions.map((t, i) => opt(i, t.label)).join('');
+  const ops = '<option value="">(default chair)</option>' + apData.operatories.map((o) => opt(o.id, `${o.name} (${o.id})`)).join('');
+  $('apList').innerHTML = `<div style="overflow:auto"><table class="etable"><thead><tr><th>Time</th><th>Patient</th><th>Type</th><th>Chair</th><th>Board state</th><th>Move to</th><th>Operatory</th><th></th></tr></thead><tbody>`
+    + apData.rows.map((r, i) => `<tr data-testid="appt-row-${esc(r.appointment_id)}"><td>${esc(apTime(r.start_time))}</td><td>${esc(r.patient)}<div class="hint">appointment ${esc(r.appointment_id)}</div></td><td>${esc(r.appointment_type)}</td><td>${esc(r.location)}</td>`
+      + `<td><span class="chipx">${esc(r.flow_status ?? 'expected')}</span></td>`
+      + `<td><select data-ap-transition="${i}"><option value="">Choose...</option>${transitions}</select></td>`
+      + `<td><select data-ap-op="${i}">${ops}</select></td>`
+      + `<td><button type="button" data-ap-review="${i}" disabled>Review &amp; send</button></td></tr>`).join('')
+    + '</tbody></table></div>';
+  // An appointment already seated keeps its operatory preselected, so moving it on does not move the chair.
+  apData.rows.forEach((r, i) => { const sel = $('apList').querySelector(`[data-ap-op="${i}"]`); if (r.operatory_id !== null && [...sel.options].some((o) => o.value === String(r.operatory_id))) sel.value = String(r.operatory_id); });
+}
+
+async function loadAppointments() {
+  if (!state?.active) { $('apState').textContent = 'Create a profile on the Setup tab first.'; return; }
+  const date = $('apDate').value || apIsoToday();
+  $('apDate').value = date;
+  $('apState').className = 'muted'; $('apState').textContent = 'Loading...';
+  try {
+    apData = await guarded(() => api('GET', `/api/appointments?date=${encodeURIComponent(date)}`));
+    $('apState').textContent = `${apData.count} appointment${apData.count === 1 ? '' : 's'} on ${date}.`;
+  } catch (e) {
+    apData = null; $('apState').className = 'bad';
+    $('apState').textContent = e.message === 'Not Found' ? 'The simulator server is older than this page. Stop it (Ctrl-C), start it again with npm start, then reload.' : e.message;
+  }
+  renderAppointments();
+}
+
+// A choice in the dropdown enables that row's button.
+$('apList').addEventListener('change', (e) => {
+  const sel = e.target.closest('[data-ap-transition]');
+  if (sel) $('apList').querySelector(`[data-ap-review="${sel.dataset.apTransition}"]`).disabled = sel.value === '';
+});
+
+function apBuildVars(row, transition, operatory) {
+  const vars = { appointment_id: row.appointment_id, ...transition.vars };
+  const op = operatory || (row.operatory_id ?? '');
+  if (op !== '') vars.operatory_id = op;
+  return vars;
+}
+
+async function apRender() {
+  const { row, transition, operatory } = apPending;
+  const out = await guarded(() => api('POST', '/api/render', { contract: AP_CONTRACT, vars: apBuildVars(row, transition, operatory) }));
+  $('apBody').value = JSON.stringify(out.body, null, 2);
+  apValidate(out.validation);
+  $('apModalInfo').textContent = `${out.method} ${out.path} for ${row.patient} (appointment ${row.appointment_id}). Built from the message format "${AP_CONTRACT}"; change that under Advanced and rebuild to apply it.`;
+}
+function apValidate(v) { $('apValidation').innerHTML = v.valid ? '<span class="ok">matches schema</span>' : `<span class="bad">${v.errors.map(esc).join('<br>')}</span>`; }
+
+$('apList').addEventListener('click', async (e) => {
+  const btn = e.target.closest('[data-ap-review]');
+  if (!btn) return;
+  const i = Number(btn.dataset.apReview);
+  const transition = apData.transitions[Number($('apList').querySelector(`[data-ap-transition="${i}"]`).value)];
+  apPending = { row: apData.rows[i], transition, operatory: $('apList').querySelector(`[data-ap-op="${i}"]`).value };
+  $('apResult').textContent = ''; $('apForce').checked = false;
+  $('apModalTitle').textContent = `${transition.label} · ${apPending.row.patient}`;
+  try { await apRender(); $('apModal').showModal(); } catch { /* the banner already says why */ }
+});
+
+$('apReset').onclick = () => apRender().catch(() => {});
+$('apClose').onclick = () => $('apModal').close();
+$('apBody').addEventListener('input', () => {
+  try { JSON.parse($('apBody').value); $('apValidation').innerHTML = '<span class="muted">edited, validated when sent</span>'; }
+  catch (err) { $('apValidation').innerHTML = `<span class="bad">Invalid JSON: ${esc(err.message)}</span>`; }
+});
+$('apSend').onclick = async () => {
+  let body;
+  try { body = JSON.parse($('apBody').value); } catch (err) { $('apResult').textContent = `Invalid JSON: ${err.message}`; return; }
+  $('apSend').disabled = true; $('apResult').textContent = 'sending...';
+  try {
+    const out = await guarded(() => api('POST', '/api/send', { contract: AP_CONTRACT, body, force: $('apForce').checked }));
+    if (out.validation) apValidate(out.validation);
+    show('apResult', out.error ? { error: out.error, validation: out.validation } : out.response);
+    // The web app answers before it processes, so give the worker a moment before the list is read again.
+    if (out.response?.ok) setTimeout(() => loadAppointments().catch(() => {}), 2500);
+  } catch (err) { $('apResult').textContent = err.message; }
+  finally { $('apSend').disabled = false; }
+};
+$('apLoad').onclick = () => loadAppointments();
+$('apDate').onchange = () => loadAppointments();
+
 // ---------- send ----------
 function showFlow() { const f = state.flows.find((x) => x.id === $('flowSelect').value); if (f) $('flowJson').value = JSON.stringify(f, null, 2); }
 async function render() {
@@ -603,24 +1016,253 @@ $('selftest').onclick = selftest(false); $('selftestLive').onclick = selftest(tr
 $('lsPull').onclick = async () => { const out = await guarded(() => api('POST', '/api/listener/pull')).catch(() => null); if (out) $('lsState').textContent = `pulled ${out.count} command(s)`; await loadCommands(); };
 $('ackSave').onclick = async () => { await api('PUT', '/api/listener/settings', { ackMode: $('ackMode').value, ackDelayMs: Number($('ackDelay').value), echoSync: $('echoSync').checked }); };
 
-const entryHtml = (e) => {
-  const title = e.kind === 'http' ? `${e.request?.method} ${e.request?.path} ${e.response ? `-> ${e.response.status}` : ''}${e.error ? ` ${e.error}` : ''}`
-    : e.kind === 'socket' ? `socket ${e.state} ${e.detail ?? ''}` : e.kind === 'command' ? `command from ${e.source}` : e.kind === 'flow-step' ? `flow step: ${e.label} ${e.ok ? 'ok' : 'FAILED'}`
-    : e.kind === 'connection' ? e.message : e.kind === 'conn-test' ? `test: ${e.label} ${e.status}` : `${e.kind} ${e.detail ?? e.error ?? ''}`;
-  const cls = e.error || e.ok === false || e.level === 'bad' || e.status === 'fail' || (e.response && !e.response.ok) ? 'bad' : e.level === 'warn' ? 'warn' : e.kind === 'http' || e.level === 'good' ? 'ok' : '';
-  return `<details class="entry"><summary class="${cls}">${new Date(e.at).toLocaleTimeString()}  ${esc(title)}</summary><pre>${esc(JSON.stringify(e, null, 2))}</pre></details>`;
-};
-async function loadCommands() { const list = await api('GET', '/api/commands'); $('commands').innerHTML = list.length ? list.map(entryHtml).join('') : '<span class="muted">Nothing received yet.</span>'; }
-async function loadLog() { const list = await api('GET', '/api/log'); $('logList').innerHTML = list.map(entryHtml).join(''); }
-$('logClear').onclick = () => { $('logList').innerHTML = ''; };
+// Every log entry gets a category (what it is) and a level (how it went), so a page of them can be read at a glance.
+// bad = failed, warn = worked but needs a look, ok = succeeded, info = neutral.
+const LEVELS = [['bad', 'Errors'], ['warn', 'Warnings'], ['ok', 'OK'], ['info', 'Info']];
+const CATS = { sent: 'Sent', received: 'Received', ack: 'Acks', socket: 'Socket', connection: 'Connection', test: 'Tests', system: 'System' };
+const CONNECTION_LEVEL = { good: 'ok', bad: 'bad', warn: 'warn' };
+const TEST_LEVEL = { ok: 'ok', fail: 'bad', warn: 'warn' };
+const SOCKET_LEVEL = { open: 'ok', reconnecting: 'warn' };
+const MAX_LOG = 500, MAX_CMD = 200;
+
+const short = (v, n = 110) => { const s = typeof v === 'string' ? v : JSON.stringify(v ?? ''); return s.length > n ? `${s.slice(0, n)}…` : s; };
+const httpFailed = (e) => Boolean(e.error || e.blocked || (e.response && !e.response.ok));
+const ackResult = (e) => (e.request?.body?.elements ?? []).some((x) => x.result_code === 'E') ? 'error' : 'success';
+
+function describe(e) {
+  switch (e.kind) {
+    case 'http': {
+      const req = e.request ?? {};
+      const cat = e.contract === 'confirm_pms_write' ? 'ack' : e.contract === 'get_pms_updates' ? 'received' : 'sent';
+      let level = httpFailed(e) ? 'bad' : e.validation && !e.validation.valid ? 'warn' : 'ok';
+      let title = e.contract ?? `${req.method} ${req.path}`;
+      if (cat === 'ack') {
+        const result = ackResult(e);
+        title = `Ack ${result} · op ${req.body?.operation_id ?? '?'}`;
+        if (level === 'ok' && result === 'error') level = 'warn';
+      }
+      const why = e.error ?? (e.response && !e.response.ok ? short(e.response.body) : e.validation && !e.validation.valid ? 'sent although the body does not match the schema' : '');
+      return {
+        cat, level, title,
+        sub: [`${req.method ?? ''} ${req.path ?? ''}`.trim(), why].filter(Boolean).join(' · '),
+        chip: e.response ? `HTTP ${e.response.status} · ${e.response.ms} ms` : e.blocked ? 'Blocked' : 'No response',
+      };
+    }
+    case 'socket': return { cat: 'socket', level: SOCKET_LEVEL[e.state] ?? 'info', title: `Socket ${e.state}`, sub: e.detail ?? '', chip: e.state };
+    case 'command': return { cat: 'received', level: 'info', title: commandTitle(e), sub: `via ${e.source}`, chip: e.source };
+    case 'error': return { cat: 'system', level: 'bad', title: e.error, sub: '', chip: 'Error' };
+    case 'connection': return { cat: 'connection', level: CONNECTION_LEVEL[e.level] ?? 'info', title: e.message, sub: '', chip: e.state };
+    case 'login': return { cat: 'system', level: 'ok', title: 'Sign-in', sub: e.detail ?? '', chip: '' };
+    case 'flow-step': return { cat: 'test', level: e.ok ? 'ok' : 'bad', title: `Scenario · ${e.label}`, sub: e.contract ?? '', chip: e.ok ? 'OK' : 'Failed' };
+    case 'first-sync': return { cat: 'sent', level: TEST_LEVEL[e.status] ?? 'info', title: `First sync · ${e.label}`, sub: e.detail ?? '', chip: e.status };
+    case 'conn-test': return { cat: 'test', level: TEST_LEVEL[e.status] ?? 'info', title: `Connection test · ${e.label}`, sub: e.detail ?? '', chip: e.status };
+    default: return { cat: 'system', level: 'info', title: e.kind, sub: e.detail ?? e.error ?? '', chip: '' };
+  }
+}
+
+function commandTitle(e) {
+  const m = e.message ?? {};
+  const ops = [...new Set((m.command_data?.schemas ?? []).map((s) => (s.table ? `${s.table} ${s.operation}` : s.operation)).filter(Boolean))];
+  return ops.join(' + ') || m.command || (m.raw !== undefined ? 'Unparsed message' : 'Message');
+}
+
+// ---------- received commands, matched to the ack that answered them ----------
+const ACK_STATES = { rejected: ['Ack rejected', 'bad'], failed: ['Acked as error', 'warn'], none: ['Not acked', 'info'], ok: ['Acked', 'ok'], na: ['No ack needed', 'info'] };
+const ACK_ORDER = ['rejected', 'failed', 'none', 'ok'];
+
+// The latest ack the simulator sent for each operation id.
+function ackIndex() {
+  const index = new Map();
+  for (const rec of logRecs) {
+    const e = rec.e;
+    if (e.kind !== 'http' || e.contract !== 'confirm_pms_write') continue;
+    const id = e.request?.body?.operation_id;
+    if (id !== undefined && !index.has(String(id))) index.set(String(id), rec);
+  }
+  return index;
+}
+
+function describeCommand(rec, acks) {
+  const e = rec.e;
+  const items = (e.message?.command_data?.data ?? []).map((item) => {
+    const hit = acks.get(String(item.operation_id));
+    const state = !hit ? 'none' : httpFailed(hit.e) ? 'rejected' : ackResult(hit.e) === 'error' ? 'failed' : 'ok';
+    return { id: item.operation_id, state, hit };
+  });
+  const state = items.length ? ACK_ORDER.find((s) => items.some((i) => i.state === s)) : 'na';
+  const ops = [...new Set((e.message?.command_data?.schemas ?? []).map((s) => (s.table ? `${s.table} ${s.operation}` : s.operation)).filter(Boolean))];
+  return {
+    cat: 'received', badge: e.source === 'pull' ? 'Pull' : 'Socket', source: e.source, ops: ops.length ? ops : [e.message?.command ?? 'unknown'],
+    title: commandTitle(e),
+    sub: items.length ? `${items.length} item${items.length === 1 ? '' : 's'} · op ${items.map((i) => i.id).join(', ')}` : '',
+    state, level: ACK_STATES[state][1], chip: ACK_STATES[state][0], items,
+  };
+}
+
+// ---------- record store (newest first) ----------
+let nextUid = 1;
+const logRecs = [];
+const cmdRecs = [];
+const recByUid = new Map();
+const openIds = new Set();
+const toRec = (e) => { const rec = { uid: nextUid++, e, d: describe(e), hay: null }; recByUid.set(rec.uid, rec); return rec; };
+const replaceRecs = (list, entries) => { for (const r of list) recByUid.delete(r.uid); list.splice(0, list.length, ...entries.map(toRec)); };
+const addRec = (list, max, e) => { list.unshift(toRec(e)); while (list.length > max) { const old = list.pop(); recByUid.delete(old.uid); openIds.delete(old.uid); } };
+const hay = (rec) => (rec.hay ??= JSON.stringify(rec.e).toLowerCase());
+
+// ---------- shared rendering ----------
+const pre = (label, v) => (v === undefined ? '' : `<div class="ev-label">${label}</div><pre>${esc(typeof v === 'string' ? v : JSON.stringify(v, null, 2))}</pre>`);
+const tools = (rec) => `<div class="ev-tools"><button type="button" data-copy="${rec.uid}">Copy JSON</button></div>`;
+
+function logBody(rec) {
+  const e = rec.e;
+  if (e.kind !== 'http') return tools(rec) + pre('Details', e);
+  return tools(rec)
+    + (e.error ? `<div class="ev-label">Error</div><div class="bad">${esc(e.error)}</div>` : '')
+    + (e.validation && !e.validation.valid ? pre('Schema errors', e.validation.errors) : '')
+    + pre('Request', e.request) + pre('Response', e.response);
+}
+
+function commandBody(rec) {
+  const d = describeCommand(rec, ackIndex());
+  const acks = d.items.length
+    ? `<div class="ev-label">Acknowledgement</div>${d.items.map((i) => `<div><span class="chip lv-${ACK_STATES[i.state][1]}">${ACK_STATES[i.state][0]}</span> op ${esc(i.id)}${i.hit?.e.response ? ` <span class="muted">HTTP ${i.hit.e.response.status}</span>` : ''}${i.hit?.e.error ? ` <span class="bad">${esc(i.hit.e.error)}</span>` : ''}</div>`).join('')}`
+      + d.items.filter((i) => i.hit).map((i) => pre(`Ack sent for op ${esc(i.id)}`, i.hit.e.request?.body)).join('')
+    : '';
+  return tools(rec) + acks + pre('Command', rec.e.message);
+}
+
+function rowHtml(rec, d) {
+  const open = openIds.has(rec.uid);
+  const body = open ? (rec.e.kind === 'command' && d.items ? commandBody(rec) : logBody(rec)) : '';
+  return `<details class="ev lv-${d.level}" data-uid="${rec.uid}"${open ? ' open' : ''}><summary>`
+    + `<span class="ev-time" title="${esc(new Date(rec.e.at).toLocaleString())}">${clock(rec.e.at)}</span>`
+    + `<span class="badge cat-${d.cat}">${esc(d.badge ?? CATS[d.cat])}</span>`
+    + `<span class="ev-main"><span class="ev-title">${esc(d.title)}</span>${d.sub ? `<span class="ev-sub">${esc(d.sub)}</span>` : ''}</span>`
+    + `${d.chip ? `<span class="chip lv-${d.level}">${esc(d.chip)}</span>` : ''}</summary><div class="ev-body">${body}</div></details>`;
+}
+
+const tally = (items, key) => items.reduce((m, it) => { for (const k of [].concat(key(it))) m[k] = (m[k] ?? 0) + 1; return m; }, {});
+const withFilters = (items, preds, skip) => items.filter((it) => Object.entries(preds).every(([k, p]) => k === skip || p(it)));
+const segHtml = (key, label, count, on, level) => `<button type="button" class="seg${level ? ` lv-${level}` : ''}${on ? ' on' : ''}" data-seg="${key}">${label} <span class="n">${count}</span></button>`;
+const chipHtml = (group, key, label, count, bad, on) => `<button type="button" class="fchip${on ? ' on' : ''}${count || on ? '' : ' zero'}" data-group="${group}" data-key="${esc(key)}">${esc(label)} <span class="n">${count}</span>${bad ? `<i class="dotbad" title="${bad} problem(s)"></i>` : ''}</button>`;
+const toggleIn = (set, key) => { if (!set.delete(key)) set.add(key); };
+
+// ---------- Log tab ----------
+const logView = { q: '', level: 'all', cats: new Set() };
+
+function renderLog() {
+  const items = logRecs.map((rec) => ({ rec, d: rec.d }));
+  const q = logView.q.trim().toLowerCase();
+  const preds = {
+    q: (it) => !q || hay(it.rec).includes(q),
+    level: (it) => logView.level === 'all' || it.d.level === logView.level,
+    cat: (it) => !logView.cats.size || logView.cats.has(it.d.cat),
+  };
+  const byLevel = withFilters(items, preds, 'level');
+  const levels = tally(byLevel, (it) => it.d.level);
+  const byCat = withFilters(items, preds, 'cat');
+  const cats = tally(byCat, (it) => it.d.cat);
+  const catBad = tally(byCat.filter((it) => it.d.level === 'bad'), (it) => it.d.cat);
+  const shown = withFilters(items, preds);
+
+  $('logSegs').innerHTML = segHtml('all', 'All', byLevel.length, logView.level === 'all') + LEVELS.map(([k, label]) => segHtml(k, label, levels[k] ?? 0, logView.level === k, k)).join('');
+  $('logChips').innerHTML = Object.entries(CATS).map(([k, label]) => chipHtml('cat', k, label, cats[k] ?? 0, catBad[k] ?? 0, logView.cats.has(k))).join('');
+  $('logCount').textContent = `Showing ${shown.length} of ${items.length}`;
+  $('logReset').hidden = !(q || logView.level !== 'all' || logView.cats.size);
+  $('logList').innerHTML = shown.length ? shown.map((it) => rowHtml(it.rec, it.d)).join('') : `<div class="empty">${items.length ? 'Nothing matches these filters.' : 'Nothing logged yet.'}</div>`;
+}
+
+$('logSearch').oninput = () => { logView.q = $('logSearch').value; renderLog(); };
+$('logSegs').onclick = (ev) => { const b = ev.target.closest('[data-seg]'); if (b) { logView.level = b.dataset.seg; renderLog(); } };
+$('logChips').onclick = (ev) => { const b = ev.target.closest('[data-key]'); if (b) { toggleIn(logView.cats, b.dataset.key); renderLog(); } };
+$('logReset').onclick = () => { logView.q = ''; logView.level = 'all'; logView.cats.clear(); $('logSearch').value = ''; renderLog(); };
+$('logClear').onclick = () => { replaceRecs(logRecs, []); renderLog(); };
+
+// ---------- Receive tab ----------
+const cmdView = { q: '', ack: 'all', sources: new Set(), ops: new Set() };
+
+function renderCommands() {
+  const acks = ackIndex();
+  const items = cmdRecs.map((rec) => ({ rec, d: describeCommand(rec, acks) }));
+  const q = cmdView.q.trim().toLowerCase();
+  const preds = {
+    q: (it) => !q || hay(it.rec).includes(q),
+    ack: (it) => cmdView.ack === 'all' || it.d.state === cmdView.ack,
+    source: (it) => !cmdView.sources.size || cmdView.sources.has(it.d.source),
+    op: (it) => !cmdView.ops.size || it.d.ops.some((o) => cmdView.ops.has(o)),
+  };
+  const byAck = withFilters(items, preds, 'ack');
+  const states = tally(byAck, (it) => it.d.state);
+  const sources = tally(withFilters(items, preds, 'source'), (it) => it.d.source);
+  const opItems = withFilters(items, preds, 'op');
+  const ops = tally(opItems, (it) => it.d.ops);
+  const opBad = tally(opItems.filter((it) => it.d.level === 'bad' || it.d.level === 'warn'), (it) => it.d.ops);
+  const shown = withFilters(items, preds);
+
+  $('cmdSegs').innerHTML = segHtml('all', 'All', byAck.length, cmdView.ack === 'all')
+    + Object.entries(ACK_STATES).map(([k, [label, level]]) => segHtml(k, label, states[k] ?? 0, cmdView.ack === k, level)).join('');
+  const opNames = [...new Set([...Object.keys(ops), ...cmdView.ops])].sort();
+  $('cmdChips').innerHTML = `<span class="chip-group">Source</span>`
+    + ['socket', 'pull'].map((s) => chipHtml('source', s, s === 'pull' ? 'Pull' : 'Socket', sources[s] ?? 0, 0, cmdView.sources.has(s))).join('')
+    + (opNames.length ? `<span class="chip-group">Operation</span>${opNames.map((o) => chipHtml('op', o, o, ops[o] ?? 0, opBad[o] ?? 0, cmdView.ops.has(o))).join('')}` : '');
+  $('cmdCount').textContent = `Showing ${shown.length} of ${items.length}`;
+  $('cmdReset').hidden = !(q || cmdView.ack !== 'all' || cmdView.sources.size || cmdView.ops.size);
+  $('commands').innerHTML = shown.length ? shown.map((it) => rowHtml(it.rec, it.d)).join('') : `<div class="empty">${items.length ? 'Nothing matches these filters.' : 'Nothing received yet.'}</div>`;
+}
+
+$('cmdSearch').oninput = () => { cmdView.q = $('cmdSearch').value; renderCommands(); };
+$('cmdSegs').onclick = (ev) => { const b = ev.target.closest('[data-seg]'); if (b) { cmdView.ack = b.dataset.seg; renderCommands(); } };
+$('cmdChips').onclick = (ev) => { const b = ev.target.closest('[data-key]'); if (b) { toggleIn(b.dataset.group === 'source' ? cmdView.sources : cmdView.ops, b.dataset.key); renderCommands(); } };
+$('cmdReset').onclick = () => { cmdView.q = ''; cmdView.ack = 'all'; cmdView.sources.clear(); cmdView.ops.clear(); $('cmdSearch').value = ''; renderCommands(); };
+
+// ---------- details open/close and copy, shared by both lists ----------
+// Bodies are built when a row is opened, so a long log costs nothing until it is inspected.
+for (const [list, bodyFor] of [['logList', logBody], ['commands', commandBody]]) {
+  $(list).addEventListener('toggle', (ev) => {
+    const det = ev.target;
+    if (!det.matches?.('details.ev')) return;
+    const uid = Number(det.dataset.uid);
+    if (!det.open) { openIds.delete(uid); return; }
+    openIds.add(uid);
+    const body = det.querySelector('.ev-body');
+    const rec = recByUid.get(uid);
+    if (rec && !body.firstChild) body.innerHTML = bodyFor(rec);
+  }, true);
+  $(list).addEventListener('click', async (ev) => {
+    const b = ev.target.closest('[data-copy]');
+    const rec = b && recByUid.get(Number(b.dataset.copy));
+    if (!rec) return;
+    try { await navigator.clipboard.writeText(JSON.stringify(rec.e, null, 2)); b.textContent = 'Copied'; } catch { b.textContent = 'Copy failed'; }
+    setTimeout(() => { b.textContent = 'Copy JSON'; }, 1500);
+  });
+}
+
+let renderQueued = false;
+function renderActive() {
+  if (currentTab === 'log') renderLog(); else if (currentTab === 'receive') renderCommands();
+}
+function scheduleRender() {
+  if (renderQueued) return;
+  renderQueued = true;
+  requestAnimationFrame(() => { renderQueued = false; renderActive(); });
+}
+
+async function loadCommands() { replaceRecs(cmdRecs, (await api('GET', '/api/commands')).slice(0, MAX_CMD)); renderActive(); }
+async function loadLog() { replaceRecs(logRecs, (await api('GET', '/api/log')).slice(0, MAX_LOG)); renderActive(); }
 
 // One stream carries log lines, live connection status and test progress.
 const events = new EventSource('/api/events');
 events.onmessage = (m) => {
   const e = JSON.parse(m.data);
   if (e.kind === 'status') { renderConnection(e.status); return; }
-  $('logList').insertAdjacentHTML('afterbegin', entryHtml(e));
-  if (e.kind === 'command') $('commands').insertAdjacentHTML('afterbegin', entryHtml(e));
+  addRec(logRecs, MAX_LOG, e);
+  if (e.kind === 'command') addRec(cmdRecs, MAX_CMD, e);
+  // Tabs that are not on screen count what they missed, so a failure is not found only by opening the Log.
+  if (currentTab !== 'log' && logRecs[0].d.level === 'bad') unseen.log += 1;
+  if (currentTab !== 'receive' && e.kind === 'command') unseen.receive += 1;
+  renderBadges();
+  scheduleRender();
   if (e.kind === 'connection' && e.level === 'bad') notifyDrop(e);
   if (e.kind === 'conn-test') {
     const i = testSteps.findIndex((s) => s.id === e.id);
