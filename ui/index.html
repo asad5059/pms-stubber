@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PMS Simulator</title>
+<title>PMS Stubber</title>
 <style>
   :root { --bg:#f6f7f9; --fg:#1b1f24; --muted:#6a737d; --card:#fff; --line:#d8dde3; --accent:#2457d6; --ok:#1a7f37; --bad:#c62828; --warn:#9a6700; --idle:#8b949e;
     --c-sent:#2457d6; --c-received:#8250df; --c-ack:#0a7ea4; --c-socket:#57606a; --c-connection:#bf5b04; --c-test:#b4337a; --c-system:#6a737d; }
@@ -122,7 +122,7 @@
 </head>
 <body>
 <header>
-  <h1>PMS Simulator</h1>
+  <h1>PMS Stubber</h1>
   <nav id="nav"></nav>
   <span class="pill" id="pill" data-testid="connection-pill"><span class="dot"></span><span id="pillText">Starting...</span></span>
   <button id="connectToggle" data-testid="connect-toggle" disabled>Connect</button>
@@ -173,7 +173,7 @@
           <div class="field"><label for="fName">Profile name <span class="req" aria-hidden="true">*</span><span class="info" data-tip="name"></span></label>
             <input id="fName" required aria-required="true" autocomplete="off" data-testid="field-name"><span class="err" id="eName"></span></div>
           <div class="field"><label for="fPms">PMS <span class="req" aria-hidden="true">*</span><span class="info" data-tip="pms"></span></label>
-            <select id="fPms" required aria-required="true" data-testid="field-pms"><option value="opendental">Open Dental</option><option value="eaglesoft">EagleSoft</option><option value="dentrix">Dentrix</option></select></div>
+            <select id="fPms" required aria-required="true" data-testid="field-pms"><option value="opendental">Open Dental</option><!-- EagleSoft and Dentrix hidden: no access yet. <option value="eaglesoft">EagleSoft</option><option value="dentrix">Dentrix</option> --></select></div>
           <div class="field"><label for="fToken">API token <span class="info" data-tip="pasteToken"></span></label>
             <input id="fToken" type="password" autocomplete="off" placeholder="Only if the login does not work" data-testid="field-token"></div>
           <div class="field"><label for="fPracticeUid">Practice UID <span class="info" data-tip="pasteUid"></span></label>
@@ -346,7 +346,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const tabs = [['setup', 'Setup'], ['test', 'Test'], ['firstsync', 'First sync'], ['appts', 'Appointments'], ['send', 'Send'], ['receive', 'Receive'], ['log', 'Log'], ['advanced', 'Advanced']];
+const tabs = [['setup', 'Setup'], ['test', 'Test'], ['firstsync', 'First sync'], ['appts', 'Appointments'], /* Send tab hidden for now: ['send', 'Send'], */ ['receive', 'Receive'], ['log', 'Log'], ['advanced', 'Advanced']];
 let state = null;
 let connection = null;
 
@@ -424,7 +424,7 @@ function renderConnection(c) {
   $('dropBanner').style.display = open || bad ? 'block' : 'none';
   $('dropBanner').className = 'banner';
   $('dropBanner').textContent = open ? `Connection dropped at ${clock(c.lastDrop.at)}: ${c.message}` : bad ? c.message : '';
-  document.title = (open || bad ? '⚠ ' : '') + 'PMS Simulator';
+  document.title = (open || bad ? '⚠ ' : '') + 'PMS Stubber';
 
   const good = c.state === 'connected';
   $('webappView').style.borderColor = good ? 'var(--ok)' : 'var(--line)';
@@ -461,7 +461,7 @@ $('alertOn').onchange = async () => {
 };
 function notifyDrop(entry) {
   if (!alertPref() || !('Notification' in window) || Notification.permission !== 'granted') return;
-  new Notification('PMS Simulator: connection dropped', { body: entry.message });
+  new Notification('PMS Stubber: connection dropped', { body: entry.message });
 }
 
 // ---------- refresh ----------
@@ -506,7 +506,7 @@ for (const el of document.querySelectorAll('.info[data-tip]')) {
 }
 
 // ---------- setup form <-> profile ----------
-const KNOWN_PMS = ['opendental', 'eaglesoft', 'dentrix'];
+const KNOWN_PMS = ['opendental']; // EagleSoft and Dentrix hidden: no access yet. Add 'eaglesoft', 'dentrix' back with the options at #fPms.
 const FIELDS = { name: 'fName', env: 'fEnv', pms: 'fPms', baseUrl: 'fBaseUrl', wsUrl: 'fWsUrl', clinicNum: 'fClinic', idBase: 'fIdBase', defaultChairNum: 'fChair', defaultProviderId: 'fProvider', defaultAppointmentTypeId: 'fApptType', httpAuthScheme: 'fScheme', loginEmail: 'fEmail' };
 let editing = null; // the stored profile being edited, or null for a new one
 let practicesLoaded = false; // the Practice list came from the login currently typed, not just the saved profile
@@ -1272,7 +1272,7 @@ events.onmessage = (m) => {
   }
 };
 // If the simulator server itself goes away, say so instead of leaving a stale green pill.
-events.onerror = () => { $('pill').className = 'pill bad'; $('pillText').textContent = 'Simulator server not reachable'; document.title = '⚠ PMS Simulator'; };
+events.onerror = () => { $('pill').className = 'pill bad'; $('pillText').textContent = 'Simulator server not reachable'; document.title = '⚠ PMS Stubber'; };
 events.onopen = () => { if (state) refresh().catch(() => {}); };
 
 setTab('setup');

@@ -111,10 +111,13 @@ export function createApp({ dataDir = process.env.PMS_SIM_DATA ?? path.join(ROOT
     'POST /api/practices': async ({ body }) => {
       const stored = body.name ? store.getProfile(body.name) : null;
       assertTargetAllowed({ env: body.env, baseUrl: body.baseUrl, wsUrl: body.wsUrl });
-      const token = body.token || stored?.token;
+      // Fallback order: typed password, a pasted token, then the developer's own user token (sees every practice
+      // the login can access). The stored practice token belongs to the practice's API user and sees only that one.
       let authorization;
       if (body.password) authorization = basicAuth(body.email, body.password);
-      else if (token) authorization = `${stored?.httpAuthScheme ?? 'Token'} ${token}`;
+      else if (body.token) authorization = `${stored?.httpAuthScheme ?? 'Token'} ${body.token}`;
+      else if (stored?.userToken) authorization = `Token ${stored.userToken}`;
+      else if (stored?.token) authorization = `${stored.httpAuthScheme ?? 'Token'} ${stored.token}`;
       else throw new Error('Enter the email and password first.');
       return { practices: await fetchPractices({ baseUrl: body.baseUrl, authorization }) };
     },

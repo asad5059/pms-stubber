@@ -1,4 +1,4 @@
-# PMS Simulator
+# PMS Stubber
 
 Internal developer tool, not part of the PbN product. It plays the PMS sync client's side of the conversation with a PbN **dev** environment:
 
